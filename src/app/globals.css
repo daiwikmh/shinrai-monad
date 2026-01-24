@@ -1,0 +1,192 @@
+@import url('https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400;1,700&family=Anonymous+Pro:ital,wght@0,400;0,700;1,400;1,700&family=Share+Tech&display=swap');
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --font-serif: var(--font-serif);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-2xs: var(--shadow-2xs);
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow: var(--shadow);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+  --shadow-xl: var(--shadow-xl);
+  --shadow-2xl: var(--shadow-2xl);
+}
+
+:root {
+  --background: rgb(248, 247, 250);
+  --foreground: rgb(61, 60, 79);
+  --card: rgb(255, 255, 255);
+  --card-foreground: rgb(61, 60, 79);
+  --popover: rgb(255, 255, 255);
+  --popover-foreground: rgb(61, 60, 79);
+  --primary: rgb(138, 121, 171);
+  --primary-foreground: rgb(248, 247, 250);
+  --secondary: rgb(223, 217, 236);
+  --secondary-foreground: rgb(61, 60, 79);
+  --muted: rgb(220, 217, 227);
+  --muted-foreground: rgb(107, 104, 128);
+  --accent: rgb(230, 165, 184);
+  --accent-foreground: rgb(75, 46, 54);
+  --destructive: rgb(217, 92, 92);
+  --destructive-foreground: rgb(248, 247, 250);
+  --border: rgb(206, 201, 217);
+  --input: rgb(234, 231, 240);
+  --ring: rgb(138, 121, 171);
+  --chart-1: rgb(138, 121, 171);
+  --chart-2: rgb(230, 165, 184);
+  --chart-3: rgb(119, 184, 161);
+  --chart-4: rgb(240, 200, 141);
+  --chart-5: rgb(160, 187, 227);
+  --sidebar: rgb(241, 239, 245);
+  --sidebar-foreground: rgb(61, 60, 79);
+  --sidebar-primary: rgb(138, 121, 171);
+  --sidebar-primary-foreground: rgb(248, 247, 250);
+  --sidebar-accent: rgb(230, 165, 184);
+  --sidebar-accent-foreground: rgb(75, 46, 54);
+  --sidebar-border: rgb(215, 210, 224);
+  --sidebar-ring: rgb(138, 121, 171);
+  --font-sans: Geist, sans-serif;
+  --font-serif: "Lora", Georgia, serif;
+  --font-mono: "Fira Code", "Courier New", monospace;
+  --radius: 0.5rem;
+  --shadow-x: 1px;
+  --shadow-y: 2px;
+  --shadow-blur: 5px;
+  --shadow-spread: 1px;
+  --shadow-opacity: 0.06;
+  --shadow-color: hsl(0 0% 0%);
+  --shadow-2xs: 1px 2px 5px 1px hsl(0 0% 0% / 0.03);
+  --shadow-xs: 1px 2px 5px 1px hsl(0 0% 0% / 0.03);
+  --shadow-sm: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 1px 2px 0px hsl(0 0% 0% / 0.06);
+  --shadow: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 1px 2px 0px hsl(0 0% 0% / 0.06);
+  --shadow-md: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 2px 4px 0px hsl(0 0% 0% / 0.06);
+  --shadow-lg: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 4px 6px 0px hsl(0 0% 0% / 0.06);
+  --shadow-xl: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 8px 10px 0px hsl(0 0% 0% / 0.06);
+  --shadow-2xl: 1px 2px 5px 1px hsl(0 0% 0% / 0.15);
+  --tracking-normal: 0em;
+  --spacing: 0.25rem;
+}
+
+.dark {
+  --background: rgb(26, 24, 35);
+  --foreground: rgb(224, 221, 239);
+  --card: rgb(35, 32, 48);
+  --card-foreground: rgb(224, 221, 239);
+  --popover: rgb(35, 32, 48);
+  --popover-foreground: rgb(224, 221, 239);
+  --primary: rgb(169, 149, 201);
+  --primary-foreground: rgb(26, 24, 35);
+  --secondary: rgb(90, 83, 112);
+  --secondary-foreground: rgb(224, 221, 239);
+  --muted: rgb(36, 32, 49);
+  --muted-foreground: rgb(160, 154, 173);
+  --accent: rgb(55, 46, 63);
+  --accent-foreground: rgb(242, 184, 198);
+  --destructive: rgb(229, 115, 115);
+  --destructive-foreground: rgb(26, 24, 35);
+  --border: rgb(48, 44, 64);
+  --input: rgb(42, 39, 58);
+  --ring: rgb(169, 149, 201);
+  --chart-1: rgb(169, 149, 201);
+  --chart-2: rgb(242, 184, 198);
+  --chart-3: rgb(119, 184, 161);
+  --chart-4: rgb(240, 200, 141);
+  --chart-5: rgb(160, 187, 227);
+  --sidebar: rgb(22, 20, 30);
+  --sidebar-foreground: rgb(224, 221, 239);
+  --sidebar-primary: rgb(169, 149, 201);
+  --sidebar-primary-foreground: rgb(26, 24, 35);
+  --sidebar-accent: rgb(55, 46, 63);
+  --sidebar-accent-foreground: rgb(242, 184, 198);
+  --sidebar-border: rgb(42, 39, 58);
+  --sidebar-ring: rgb(169, 149, 201);
+  --font-sans: Geist, sans-serif;
+  --font-serif: "Lora", Georgia, serif;
+  --font-mono: "Fira Code", "Courier New", monospace;
+  --radius: 0.5rem;
+  --shadow-x: 1px;
+  --shadow-y: 2px;
+  --shadow-blur: 5px;
+  --shadow-spread: 1px;
+  --shadow-opacity: 0.06;
+  --shadow-color: hsl(0 0% 0%);
+  --shadow-2xs: 1px 2px 5px 1px hsl(0 0% 0% / 0.03);
+  --shadow-xs: 1px 2px 5px 1px hsl(0 0% 0% / 0.03);
+  --shadow-sm: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 1px 2px 0px hsl(0 0% 0% / 0.06);
+  --shadow: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 1px 2px 0px hsl(0 0% 0% / 0.06);
+  --shadow-md: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 2px 4px 0px hsl(0 0% 0% / 0.06);
+  --shadow-lg: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 4px 6px 0px hsl(0 0% 0% / 0.06);
+  --shadow-xl: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 8px 10px 0px hsl(0 0% 0% / 0.06);
+  --shadow-2xl: 1px 2px 5px 1px hsl(0 0% 0% / 0.15);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    letter-spacing: var(--tracking-normal);
+  }
+}
+
+@layer base {
+  button:not([disabled]),
+  [role="button"]:not([disabled]) {
+    cursor: pointer;
+  }
+}
+
+/* React Flow node selection styles */
+.react-flow__node.selected #base-node {
+  @apply ring-3 ring-muted-foreground/25 shadow-lg;
+}
+
+.react-flow__attribution{
+    @apply rounded-br-2xl;
+}
