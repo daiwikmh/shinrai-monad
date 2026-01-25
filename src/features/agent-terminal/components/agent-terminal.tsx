@@ -1,0 +1,478 @@
+"use client";
+
+import React, { useState, useRef, useEffect } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { Avatar } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  SendIcon,
+  BotIcon,
+  UserIcon,
+  Loader2Icon,
+  CheckCircle2Icon,
+  XCircleIcon,
+  CreditCardIcon,
+  SparklesIcon,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { PaymentApprovalDialog } from "./payment-approval-dialog";
+
+export type Message = {
+  id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  timestamp: Date;
+  toolCalls?: ToolCall[];
+  status?: "pending" | "success" | "error";
+  paymentRequired?: boolean;
+  paymentPolicy?: PaymentPolicy;
+};
+
+export type ToolCall = {
+  id: string;
+  name: string;
+  args: Record<string, any>;
+  result?: any;
+  status: "pending" | "success" | "error";
+};
+
+export type PaymentPolicy = {
+  price: string;      // "$0.01" - x402 standard
+  payTo: string;      // "0x..." - x402 standard
+  network: string;    // "monad-testnet" - x402 standard
+  token?: string;     // "USDC" - x402 standard (optional)
+  config?: {          // x402 standard for custom fields
+    serviceName: string;
+    description?: string;
+    workflowId: string;
+    sessionId: string;
+  };
+};
+
+export function AgentTerminal() {
+  const [messages, setMessages] = useState<Message[]>([
+    {
+      id: "welcome",
+      role: "system",
+      content:
+        "Welcome to Shinrai Agent Terminal.\n\nI can discover services and execute requests on your behalf.\n\nExamples:\n• \"list services\"\n• \"use [service] to analyze my data\"\n• \"check payment status\"\n\nWhat do you need?",
+      timestamp: new Date(),
+    },
+  ]);
+  const [input, setInput] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [pendingPayment, setPendingPayment] = useState<{
+    policy: any; // x402 standard policy with config
+    sessionId: string;
+    message: string;
+    messageId: string;
+  } | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    // Smooth scroll to bottom when messages change
+    if (scrollRef.current) {
+      const scrollElement = scrollRef.current;
+      scrollElement.scrollTo({
+        top: scrollElement.scrollHeight,
+        behavior: 'smooth'
+      });
+    }
+  }, [messages]);
+
+  useEffect(() => {
+    // Also scroll when loading state changes
+    if (!isLoading && scrollRef.current) {
+      const scrollElement = scrollRef.current;
+      setTimeout(() => {
+        scrollElement.scrollTo({
+          top: scrollElement.scrollHeight,
+          behavior: 'smooth'
+        });
+      }, 100);
+    }
+  }, [isLoading]);
+
+  const handleSendMessage = async () => {
+    if (!input.trim() || isLoading) return;
+
+    const userMessage: Message = {
+      id: Date.now().toString(),
+      role: "user",
+      content: input,
+      timestamp: new Date(),
+      status: "success",
+    };
+
+    setMessages((prev) => [...prev, userMessage]);
+    setInput("");
+    setIsLoading(true);
+
+    try {
+      const response = await fetch("/api/agent-terminal/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "include", // Send cookies with request
+        body: JSON.stringify({
+          message: input,
+          sessionId,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (data.paymentRequired) {
+        // Handle payment required
+        const serviceName = data.policy?.config?.serviceName || "Service";
+        const amount = data.policy?.price || "$0";
+        const token = data.policy?.token || "USDC";
+
+        setPendingPayment({
+          policy: data.policy,
+          sessionId: data.sessionId,
+          message: input,
+          messageId: data.messageId,
+        });
+
+        const assistantMessage: Message = {
+          id: data.messageId,
+          role: "assistant",
+          content: `The service "${serviceName}" requires payment of ${amount} ${token} to proceed.\n\nWould you like to approve this payment?`,
+          timestamp: new Date(),
+          status: "success",
+          paymentRequired: true,
+          paymentPolicy: data.policy,
+        };
+
+        setMessages((prev) => [...prev, assistantMessage]);
+      } else if (data.success) {
+        const assistantMessage: Message = {
+          id: data.messageId || Date.now().toString(),
+          role: "assistant",
+          content: data.response,
+          timestamp: new Date(),
+          status: "success",
+          toolCalls: data.toolCalls,
+        };
+
+        setMessages((prev) => [...prev, assistantMessage]);
+        if (data.sessionId) {
+          setSessionId(data.sessionId);
+        }
+      } else {
+        const errorMessage: Message = {
+          id: Date.now().toString(),
+          role: "assistant",
+          content: `Error: ${data.error || "Failed to process your request"}`,
+          timestamp: new Date(),
+          status: "error",
+        };
+
+        setMessages((prev) => [...prev, errorMessage]);
+      }
+    } catch (error) {
+      const errorMessage: Message = {
+        id: Date.now().toString(),
+        role: "assistant",
+        content: `Error: ${error instanceof Error ? error.message : "Network error"}`,
+        timestamp: new Date(),
+        status: "error",
+      };
+
+      setMessages((prev) => [...prev, errorMessage]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handlePaymentApproval = async (approved: boolean) => {
+    if (!pendingPayment) return;
+
+    setPendingPayment(null);
+
+    if (!approved) {
+      const cancelMessage: Message = {
+        id: Date.now().toString(),
+        role: "assistant",
+        content: "Payment cancelled. Let me know if you need anything else!",
+        timestamp: new Date(),
+        status: "success",
+      };
+      setMessages((prev) => [...prev, cancelMessage]);
+      return;
+    }
+
+    setIsLoading(true);
+
+    try {
+      const response = await fetch("/api/agent-terminal/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "include", // Send cookies with request
+        body: JSON.stringify({
+          message: pendingPayment.message,
+          sessionId: pendingPayment.sessionId,
+          confirmPayment: true,
+          policy: pendingPayment.policy,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (data.success) {
+        const assistantMessage: Message = {
+          id: data.messageId || Date.now().toString(),
+          role: "assistant",
+          content: data.response,
+          timestamp: new Date(),
+          status: "success",
+          toolCalls: data.toolCalls,
+        };
+
+        setMessages((prev) => [...prev, assistantMessage]);
+      } else {
+        const errorMessage: Message = {
+          id: Date.now().toString(),
+          role: "assistant",
+          content: `Payment error: ${data.error || "Failed to process payment"}`,
+          timestamp: new Date(),
+          status: "error",
+        };
+
+        setMessages((prev) => [...prev, errorMessage]);
+      }
+    } catch (error) {
+      const errorMessage: Message = {
+        id: Date.now().toString(),
+        role: "assistant",
+        content: `Payment error: ${error instanceof Error ? error.message : "Network error"}`,
+        timestamp: new Date(),
+        status: "error",
+      };
+
+      setMessages((prev) => [...prev, errorMessage]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSendMessage();
+    }
+  };
+
+  return (
+    <>
+      <div className="flex flex-col h-full max-w-5xl mx-auto w-full p-4 overflow-hidden">
+        {/* Header */}
+        <div className="mb-4 pb-4 border-b shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-primary/10 rounded-lg shrink-0">
+              <SparklesIcon className="h-6 w-6 text-primary" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h1 className="text-2xl font-semibold">AI Agent Terminal</h1>
+              <p className="text-sm text-muted-foreground truncate">
+                Interact with service agents through x402 payment protocol
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Messages */}
+        <div className="flex-1 overflow-hidden">
+          <ScrollArea className="h-full pr-4">
+            <div ref={scrollRef} className="space-y-4 pb-4">
+              {messages.map((message) => (
+                <MessageBubble key={message.id} message={message} />
+              ))}
+              {isLoading && (
+                <div className="flex items-start gap-3 w-full">
+                  <Avatar className="h-8 w-8 bg-primary/10 flex items-center justify-center shrink-0">
+                    <BotIcon className="h-4 w-4 text-primary" />
+                  </Avatar>
+                  <Card className="p-4 flex-1 min-w-0">
+                    <div className="flex items-center gap-2 text-muted-foreground">
+                      <Loader2Icon className="h-4 w-4 animate-spin" />
+                      <span className="text-sm">Thinking...</span>
+                    </div>
+                  </Card>
+                </div>
+              )}
+            </div>
+          </ScrollArea>
+        </div>
+
+        {/* Input */}
+        <div className="mt-4 pt-4 border-t shrink-0">
+          <div className="flex gap-2">
+            <Input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="What do you need? (e.g., 'list services', 'analyze my data')"
+              disabled={isLoading}
+              className="flex-1"
+            />
+            <Button onClick={handleSendMessage} disabled={isLoading || !input.trim()} className="shrink-0">
+              {isLoading ? (
+                <Loader2Icon className="h-4 w-4 animate-spin" />
+              ) : (
+                <SendIcon className="h-4 w-4" />
+              )}
+            </Button>
+          </div>
+          {sessionId && (
+            <p className="text-xs text-muted-foreground mt-2 truncate">
+              Session: {sessionId}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Payment Approval Dialog */}
+      {pendingPayment && (
+        <PaymentApprovalDialog
+          policy={pendingPayment.policy}
+          onApprove={() => handlePaymentApproval(true)}
+          onCancel={() => handlePaymentApproval(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function MessageBubble({ message }: { message: Message }) {
+  const isUser = message.role === "user";
+  const isSystem = message.role === "system";
+
+  return (
+    <div className={cn("flex items-start gap-3 w-full", isUser && "flex-row-reverse")}>
+      <Avatar
+        className={cn(
+          "h-8 w-8 flex items-center justify-center shrink-0",
+          isUser
+            ? "bg-primary text-primary-foreground"
+            : "bg-primary/10 text-primary"
+        )}
+      >
+        {isUser ? (
+          <UserIcon className="h-4 w-4" />
+        ) : (
+          <BotIcon className="h-4 w-4" />
+        )}
+      </Avatar>
+
+      <div className={cn("flex-1 min-w-0 space-y-2", isUser && "flex flex-col items-end")}>
+        <Card
+          className={cn(
+            "p-4 w-full overflow-hidden",
+            isUser && "bg-primary text-primary-foreground",
+            isSystem && "bg-muted/50"
+          )}
+        >
+          <div className="text-sm leading-relaxed break-words hyphens-auto" style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+            {message.content.split('\n').map((line, i) => (
+              <React.Fragment key={i}>
+                {line}
+                {i < message.content.split('\n').length - 1 && <br />}
+              </React.Fragment>
+            ))}
+          </div>
+
+          {message.paymentRequired && message.paymentPolicy && (
+            <div className="mt-3 pt-3 border-t border-border/50">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <CreditCardIcon className="h-4 w-4" />
+                <span>
+                  Payment Required: {message.paymentPolicy.amount} {message.paymentPolicy.currency}
+                </span>
+              </div>
+            </div>
+          )}
+        </Card>
+
+        {message.toolCalls && message.toolCalls.length > 0 && (
+          <div className="space-y-2 w-full">
+            {message.toolCalls.map((tool) => (
+              <ToolCallDisplay key={tool.id} toolCall={tool} />
+            ))}
+          </div>
+        )}
+
+        <p className="text-xs text-muted-foreground px-1">
+          {message.timestamp.toLocaleTimeString()}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ToolCallDisplay({ toolCall }: { toolCall: ToolCall }) {
+  const [isExpanded, setIsExpanded] = React.useState(false);
+
+  // Create user-friendly summary based on tool type
+  const getSummary = () => {
+    if (toolCall.name === "listRegistry") {
+      const count = toolCall.result?.count || 0;
+      return `Found ${count} service${count !== 1 ? 's' : ''}`;
+    } else if (toolCall.name === "sendMessage") {
+      if (toolCall.result?.paymentRequired) {
+        return "Payment required";
+      }
+      return toolCall.result?.success ? "Message sent" : "Failed to send";
+    } else if (toolCall.name === "confirmAndPay") {
+      return toolCall.result?.success ? "Payment confirmed" : "Payment failed";
+    }
+    return toolCall.name;
+  };
+
+  return (
+    <Card className="p-3 bg-muted/30 border-muted w-full overflow-hidden">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <Badge variant="secondary" className="text-xs shrink-0">
+            {toolCall.name}
+          </Badge>
+          <span className="text-xs text-muted-foreground truncate">
+            {getSummary()}
+          </span>
+          {toolCall.status === "pending" && (
+            <Loader2Icon className="h-3 w-3 animate-spin text-muted-foreground shrink-0" />
+          )}
+          {toolCall.status === "success" && (
+            <CheckCircle2Icon className="h-3 w-3 text-green-500 shrink-0" />
+          )}
+          {toolCall.status === "error" && (
+            <XCircleIcon className="h-3 w-3 text-destructive shrink-0" />
+          )}
+        </div>
+        {toolCall.result && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-xs shrink-0"
+            onClick={() => setIsExpanded(!isExpanded)}
+          >
+            {isExpanded ? "Hide" : "Details"}
+          </Button>
+        )}
+      </div>
+      {isExpanded && toolCall.result && (
+        <pre className="text-xs mt-2 p-2 bg-background/50 rounded text-muted-foreground overflow-x-auto max-h-48 overflow-y-auto">
+          {JSON.stringify(toolCall.result, null, 2)}
+        </pre>
+      )}
+    </Card>
+  );
+}

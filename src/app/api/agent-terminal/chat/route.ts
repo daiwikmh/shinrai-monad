@@ -3,26 +3,42 @@ import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { generateText, stepCountIs } from "ai";
 import { allClientAgentTools } from "@/features/executions/components/client-agent/tools";
 import prisma from "@/lib/db";
-import { authClient } from "@/lib/auth-client";
+import { auth } from "@/lib/auth";
 
 type ChatRequest = {
   message: string;
   sessionId?: string;
   confirmPayment?: boolean;
+  // Standard x402 policy with config
   policy?: {
-    serviceName: string;
-    amount: number;
-    currency: string;
-    chain: string;
-    paymentAddress: string;
-    workflowId: string;
+    price: string;      // "$0.01"
+    payTo: string;      // "0x..."
+    network: string;    // "monad-testnet"
+    token?: string;     // "USDC"
+    config?: {          // x402 standard for custom fields
+      serviceName: string;
+      workflowId: string;
+      sessionId: string;
+      description?: string;
+    };
   };
 };
 
 export async function POST(request: NextRequest) {
   try {
-    // Auth check
-  
+    // Get authenticated user (server-side)
+    const session = await auth.api.getSession({
+      headers: request.headers,
+    });
+
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { success: false, error: "Unauthorized" },
+        { status: 401 }
+      );
+    }
+
+    const userId = session.user.id;
 
     const body: ChatRequest = await request.json();
     const { message, sessionId, confirmPayment, policy } = body;
@@ -34,29 +50,65 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Get or create terminal session
+    // Get terminal session (stores which user workflow is being used)
     let terminalSession = sessionId
       ? await prisma.sessionStore.findUnique({
-          where: { id: sessionId },
+          where: { sessionId: sessionId },
         })
       : null;
 
-    if (!terminalSession) {
-      terminalSession = await prisma.sessionStore.create({
-  data: {
-    sessionId: crypto.randomUUID(), // or any unique session key
-    chatId: "agent-terminal",        // or actual chatId
-    clientWorkflowId: "agent-terminal",
-    serviceWorkflowId: "agent-terminal",
-    paymentStatus: "pending",
-  },
+    // Get the client workflow being used for this session
+    let clientWorkflowId = terminalSession?.clientWorkflowId;
+
+    if (!clientWorkflowId) {
+      // Find the CLIENT AGENT workflow (workflow with CLIENT_AGENT_NODE)
+      // This is the agent that will make payments on behalf of the user
+      const clientAgentWorkflow = await prisma.workflow.findFirst({
+        where: {
+          userId,
+          nodes: {
+            some: {
+              type: "CLIENT_AGENT_NODE",
+            },
+          },
+        },
+        include: {
+          nodes: {
+            where: { type: "CLIENT_AGENT_NODE" },
+          },
+        },
+        orderBy: { createdAt: "asc" },
       });
 
+      if (!clientAgentWorkflow) {
+        return NextResponse.json(
+          { success: false, error: "No client agent workflow found. Please create a workflow with a CLIENT_AGENT_NODE first." },
+          { status: 400 }
+        );
+      }
+
+      clientWorkflowId = clientAgentWorkflow.id;
+      console.log("🤖 Using client agent workflow:", {
+        workflowId: clientWorkflowId,
+        name: clientAgentWorkflow.name,
+        address: clientAgentWorkflow.address,
+      });
+
+      // Create new session
+      terminalSession = await prisma.sessionStore.create({
+        data: {
+          sessionId: crypto.randomUUID(),
+          chatId: "agent-terminal",
+          clientWorkflowId: clientWorkflowId,
+          serviceWorkflowId: "agent-terminal",
+          paymentStatus: "pending",
+        },
+      });
     }
 
     // Get message history
     const messageStore = await prisma.messageStore.findUnique({
-      where: { sessionId: terminalSession.id },
+      where: { sessionId: terminalSession.sessionId },
     });
 
     const messageHistory = messageStore?.messages as any[] || [];
@@ -79,69 +131,96 @@ export async function POST(request: NextRequest) {
 
     const openRouter = createOpenRouter({ apiKey });
 
-    // Build conversation context
+    // Build conversation context - keep only last 6 messages
+    // Include tool results so AI can see workflowIds from previous calls
     const conversationContext = messageHistory
-      .slice(-10) // Keep last 10 messages
-      .map((msg: any) => `${msg.role}: ${msg.content}`)
+      .slice(-6)
+      .map((msg: any) => {
+        let context = `${msg.role}: ${msg.content}`;
+
+        // Add tool results if available (so AI can see workflowIds)
+        if (msg.toolCalls && msg.toolCalls.length > 0) {
+          const toolResults = msg.toolCalls
+            .map((tc: any) => {
+              if (tc.name === "listRegistry" && tc.result?.agents) {
+                // Include workflowIds from registry calls
+                const agentList = tc.result.agents
+                  .map((a: any) => `"${a.name}" (workflowId: ${a.workflowId})`)
+                  .join(", ");
+                return `[listRegistry result: ${agentList}]`;
+              }
+              return null;
+            })
+            .filter(Boolean)
+            .join("\n");
+
+          if (toolResults) {
+            context += `\n${toolResults}`;
+          }
+        }
+
+        return context;
+      })
       .join("\n\n");
 
     // System prompt for the terminal agent
     const systemPrompt = `You are an ACTION-FIRST client agent in the Shinrai Agent Terminal.
 
 CORE RULES - NO EXCEPTIONS:
-1. When user wants to use a service: IMMEDIATELY call sendMessage with workflowId and the user's request
-2. When user asks for services: ONLY call listRegistry ONCE, then use that data
-3. NEVER ask "what would you like to do?" - just DO IT
-4. NEVER call the same tool twice in one conversation turn
-5. If you already have the workflowId, call sendMessage RIGHT NOW
+1. When user wants to use a service: IMMEDIATELY call sendMessage with workflowId
+2. ONLY call listRegistry if you don't have the workflowId yet
+3. NEVER ask follow-up questions - just execute
+4. NEVER call the same tool twice
+5. Use workflowId from PREVIOUS tool results if available
 
-TOOL USAGE PATTERN:
-User: "use service X to do Y"
-→ You: Call sendMessage(workflowId: "cmkXXX", message: "do Y")
-→ NOT: "What would you like me to ask the service?"
+SMART WORKFLOW:
+If you ALREADY called listRegistry and have workflowId:
+→ DO NOT call listRegistry again
+→ IMMEDIATELY call sendMessage with that workflowId
 
-User: "analyze my data"
-→ You: Call listRegistry, find analysis service, IMMEDIATELY call sendMessage
-→ NOT: "I found a service, what do you want?"
+User: "list services"
+→ Call listRegistry ONCE, save the workflowIds
+
+User: "use some-crashing-carpet to analyze data"
+→ Check if you ALREADY have workflowId from previous listRegistry
+→ If YES: Call sendMessage(workflowId: "cmkXXX", message: "analyze data")
+→ If NO: Call listRegistry with search="some-crashing-carpet", then sendMessage
 
 CRITICAL:
-- Use workflowId from registry, NOT service name
-- If payment required (402), explain cost and show payment dialog
-- Don't make excuses - just execute
+- serviceWorkflowId parameter = workflowId field from registry (e.g., "cmkscdi4x0001y4iq7yi3llrk")
+- NEVER use service name as workflowId
+- If payment required (402), explain and wait for approval
 - Be direct and efficient
 
-Current session: ${terminalSession.id}
-Client workflow: ${terminalSession.clientWorkflowId}`;
+Current session: ${terminalSession.sessionId}
+Client workflow: ${clientWorkflowId}`;
 
     // Handle payment confirmation
     if (confirmPayment && policy) {
-      console.log("Payment confirmation received with policy:", JSON.stringify(policy, null, 2));
+      console.log("Payment confirmation received");
+      console.log("x402 Policy:", JSON.stringify(policy, null, 2));
 
-      // Validate policy has all required fields
-      if (!policy.workflowId || !policy.sessionId) {
+      // Validate required fields
+      if (!policy.price || !policy.payTo || !policy.config?.workflowId || !policy.config?.sessionId) {
         return NextResponse.json({
           success: false,
-          error: `Invalid payment policy: missing ${!policy.workflowId ? 'workflowId' : 'sessionId'}. Policy: ${JSON.stringify(policy)}`,
+          error: `Invalid payment data: missing required fields`,
         }, { status: 400 });
       }
 
       // Directly execute the payment tool instead of asking AI
       const confirmAndPayTool = allClientAgentTools.confirmAndPay;
 
-      console.log("Executing payment with policy:", JSON.stringify(policy, null, 2));
+      console.log("Executing payment with x402 policy...");
 
+      // Pass the full x402 policy (no conversion needed)
       const paymentResult = await confirmAndPayTool.execute({
-        sessionId: policy.sessionId,
-        serviceWorkflowId: policy.workflowId,
+        sessionId: policy.config.sessionId,
+        serviceWorkflowId: policy.config.workflowId,
         message: message,
-        clientWorkflowId: terminalSession.clientWorkflowId || "agent-terminal",
-        policy: {
-          serviceName: policy.serviceName,
-          amount: policy.amount,
-          currency: policy.currency,
-          paymentAddress: policy.paymentAddress,
-        },
-        userApproved: true,
+        clientWorkflowId: clientWorkflowId,
+        policy: policy, // ✅ Pass full x402 policy
+        userApproved: true, // User clicked "Approve Payment" in dialog
       });
 
       console.log("Payment result:", paymentResult);
@@ -150,14 +229,10 @@ Client workflow: ${terminalSession.clientWorkflowId}`;
       const aiResult = await generateText({
         model: openRouter.chat("deepseek/deepseek-chat-v3.1"),
         system: systemPrompt,
-        prompt: `Payment has been processed. Here are the details:
-- Service: ${policy.serviceName}
-- Amount: ${policy.amount} ${policy.currency}
-- Status: ${paymentResult.success ? "Success" : "Failed"}
-- Result: ${JSON.stringify(paymentResult)}
-
-Provide a natural, conversational response to the user explaining that the payment was ${paymentResult.success ? "successful and the service is now executing" : "unsuccessful"}.`,
-        maxOutputTokens: 4096,
+        prompt: paymentResult.success
+          ? `Payment of ${policy.price} ${policy.token || "USDC"} to ${policy.config?.serviceName || "service"} was successful. Service is executing. Provide a brief (1-2 sentences) confirmation.`
+          : `Payment failed. Error: ${paymentResult.error}. Tell the user briefly what happened in 1-2 sentences.`,
+        maxOutputTokens: 512,
       });
 
       const responseText = aiResult.steps.at(-1)?.content.at(-1);
@@ -165,8 +240,8 @@ Provide a natural, conversational response to the user explaining that the payme
         id: Date.now().toString(),
         name: "confirmAndPay",
         args: {
-          sessionId: policy.sessionId,
-          serviceWorkflowId: policy.workflowId,
+          sessionId: policy.config.sessionId,
+          serviceWorkflowId: policy.config.workflowId,
           message: message,
           policy: policy,
           userApproved: true,
@@ -185,9 +260,9 @@ Provide a natural, conversational response to the user explaining that the payme
 
       // Update message store
       await prisma.messageStore.upsert({
-        where: { sessionId: terminalSession.id },
+        where: { sessionId: terminalSession.sessionId },
         create: {
-          sessionId: terminalSession.id,
+          sessionId: terminalSession.sessionId,
           messages: messageHistory,
         },
         update: {
@@ -198,10 +273,15 @@ Provide a natural, conversational response to the user explaining that the payme
       return NextResponse.json({
         success: true,
         messageId: Date.now().toString(),
-        sessionId: terminalSession.id,
+        sessionId: terminalSession.sessionId,
         response: typeof responseText === "string" ? responseText : JSON.stringify(responseText),
         toolCalls,
       });
+    }
+
+    // Log conversation context for debugging
+    if (conversationContext) {
+      console.log("📝 Conversation context:", conversationContext);
     }
 
     // Regular message processing
@@ -210,10 +290,10 @@ Provide a natural, conversational response to the user explaining that the payme
       tools: allClientAgentTools,
       system: systemPrompt,
       prompt: conversationContext
-        ? `Previous conversation:\n${conversationContext}\n\nUser's latest message: ${message}\n\nRemember: Call the appropriate tool to handle this request. Do not try to answer without using tools.`
-        : `User's message: ${message}\n\nCall the appropriate tool to handle this request.`,
-      maxOutputTokens: 2048,
-      stopWhen: [stepCountIs(10)],
+        ? `Recent context:\n${conversationContext}\n\nUser request: ${message}\n\nExecute immediately using available workflowIds from context.`
+        : `${message}\n\nExecute the appropriate tool.`,
+      maxOutputTokens: 1024,
+      stopWhen: [stepCountIs(8)],
     });
 
     const responseText = aiResult.steps.at(-1)?.content.at(-1);
@@ -244,9 +324,9 @@ Provide a natural, conversational response to the user explaining that the payme
 
       // Update message store
       await prisma.messageStore.upsert({
-        where: { sessionId: terminalSession.id },
+        where: { sessionId: terminalSession.sessionId },
         create: {
-          sessionId: terminalSession.id,
+          sessionId: terminalSession.sessionId,
           messages: messageHistory,
         },
         update: {
@@ -259,7 +339,7 @@ Provide a natural, conversational response to the user explaining that the payme
       const policy = paymentRequiredTool.result.policy;
 
       // Validate that policy has all required fields
-      if (!policy || !policy.serviceName || !policy.amount || !policy.workflowId || !policy.sessionId) {
+      if (!policy || !policy.price || !policy.payTo || !policy.config?.workflowId || !policy.config?.sessionId) {
         console.error("Invalid policy from tool result:", policy);
         return NextResponse.json({
           success: false,
@@ -286,9 +366,9 @@ Provide a natural, conversational response to the user explaining that the payme
 
     // Update message store
     await prisma.messageStore.upsert({
-      where: { sessionId: terminalSession.id },
+      where: { sessionId: terminalSession.sessionId },
       create: {
-        sessionId: terminalSession.id,
+        sessionId: terminalSession.sessionId,
         messages: messageHistory,
       },
       update: {
@@ -299,7 +379,7 @@ Provide a natural, conversational response to the user explaining that the payme
     return NextResponse.json({
       success: true,
       messageId: Date.now().toString(),
-      sessionId: terminalSession.id,
+      sessionId: terminalSession.sessionId,
       response: typeof responseText === "string" ? responseText : JSON.stringify(responseText),
       toolCalls,
     });

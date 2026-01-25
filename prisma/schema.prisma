@@ -1,0 +1,221 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id            String    @id
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
+  accounts      Account[]
+  sessions      Session[]
+  workflows     Workflow[]
+  credentials   Credential[]
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@map("verification")
+}
+
+
+
+model Credential {
+  id String @id @default(cuid())
+  name String
+  type CredentialType
+  value String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  Node Node[] 
+
+}
+
+enum CredentialType {
+  OPENAI
+  ANTHROPIC
+  GEMINI
+  OPENROUTER
+}
+
+model AgentRegistry {
+  id               String @id @default(cuid())
+  workflowId       String @unique
+  workflowname     String
+  agentDescription String
+  agentServices    String
+}
+
+model sessionStore {
+  id                  String   @id @default(cuid())
+  sessionId           String   @unique
+  chatId              String
+  active              Boolean  @default(true)
+  clientWorkflowId    String?
+  serviceWorkflowId   String?
+  paymentRequired     Boolean  @default(false)
+  paymentAmount       Float?
+  paymentStatus       String?  // pending, paid, settled, disputed
+  paymentSignature    String?
+  paymentTxHash       String?  // On-chain transaction hash
+  paymentExplorerUrl  String?  // Block explorer URL
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model messageStore {
+  id        String   @id @default(cuid())
+  sessionId String   @unique
+  userId    String?
+  messages  Json     @default("[]") // Array of message objects
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+
+model Workflow{
+ id String @id @default(cuid())
+ name String
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ nodes Node[]
+ connections Connection[]
+ userId String
+ address String
+ privateKey String
+ 
+ executions Execution[]
+ user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+}
+
+enum NodeType {
+ INITIAL
+ MANUAL_TRIGGER
+ GOOGLE_FORM_TRIGGER
+ HTTP_REQUEST
+ FILE_UPLOAD
+ OPEN_AGENT_NODE
+ CLIENT_AGENT_NODE
+ SERVICE_AGENT_NODE
+ OPENROUTER_NODE
+ TELEGRAM_TRIGGER
+ WALRUS_NODE_STORAGE
+}
+
+
+model Node {
+  id String @id @default(cuid())
+  name String
+  type NodeType
+  position Json
+  data Json @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  credentialId String?
+  credential Credential? @relation(fields: [credentialId], references: [id])
+  
+  outputConnection Connection[] @relation("FromNode")
+  inputConnection Connection[] @relation("ToNode")
+
+  workflowId String
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+}
+
+model Connection {
+  id String @id @default(cuid())
+
+  fromNodeId String
+  fromNode Node @relation("FromNode",fields: [fromNodeId], references: [id], onDelete: Cascade)
+  toNodeId String
+  toNode Node @relation("ToNode",fields: [toNodeId], references: [id], onDelete: Cascade)
+
+  fromOutput String @default("main")
+  toInput String @default("main")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workflowId String
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@unique([ fromNodeId, toNodeId, fromOutput, toInput ])
+}
+
+enum ExecutionStatus {
+  RUNNING
+  SUCCESS
+  FAILED
+}
+model Execution{
+  id String @id @default(cuid())
+  
+  workflowId String
+  workflow Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  
+  status ExecutionStatus @default(RUNNING)
+  error String? @db.Text
+  errorStack String? @db.Text
+  
+  startedAt DateTime @default(now())
+  completedAt DateTime?
+  
+  inngestEventId String @unique
+  
+  output Json?
+}
