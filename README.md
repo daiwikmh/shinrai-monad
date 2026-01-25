@@ -1,376 +1,171 @@
-# Shinrai - Crypto Workflow Canvas on Walrus
+## SHINRAI
 
-> A decentralized platform for crypto experimentation, trading, and data visualization powered by Walrus storage and Telegram automation.
+Core Agent Types
 
-## Overview
+1. Client Agent (Consumer-Side)
 
-Shinrai is an innovative **canvas-based platform** that enables users to experiment with crypto markets, visualize data, and automate workflows through Telegram bots - all backed by **Walrus decentralized storage**. Build custom workflows visually, connect them to Telegram, and run queries without touching the app interface.
+Purpose
+Acts as the buyer/initiator. It discovers service agents, negotiates payments, and invokes services.
 
-### Why Walrus?
+Capabilities
 
-**Walrus** is a decentralized storage network built on Sui blockchain that provides:
-- **High Availability**: Files are encoded with erasure coding and distributed across storage nodes
-- **Permanent Storage**: Data stored for configurable epochs (1 epoch ≈ 24 hours on testnet)
-- **Trustless & Censorship-Resistant**: No central authority controls your data
-- **Cost-Effective**: Pay only for storage epochs you need with WAL tokens
-- **Sui Integration**: Seamless blockchain-based file registration and certification
+List registered Service Agents from the registry
 
-In Shinrai, we use Walrus to:
-- **Store Telegram files permanently** - Images, documents, videos sent to your bot are uploaded to Walrus
-- **Decentralize workflow data** - Your workflow outputs and artifacts live on a distributed network
-- **Enable public accessibility** - Files get unique blob IDs accessible via aggregator URLs
-- **Ensure data integrity** - Cryptographic verification of stored files
+Send messages to a selected Service Agent
 
-## Key Features
+Handle x402 payment flows:
 
-### 🎨 Visual Workflow Canvas
-- Drag-and-drop workflow builder
-- Connect nodes to create complex automation
-- Real-time execution visualization
-- Support for multiple workflow types
+Sign and submit payments
 
-### 📊 Crypto Data Visualization
-- **Trades**: Real-time and historical trade data
-- **Chains**: Cross-chain analytics and monitoring
-- **Markets**: Market depth, order books, price charts
-- **News**: Aggregated crypto news feeds
-- **Sentiments**: Social sentiment analysis
+Cancel payment requests
 
-### 🤖 Telegram Bot Integration
-- Create workflows that respond to Telegram messages
-- Process files (images, documents, videos) sent to your bot
-- Run custom queries via Telegram - no app UI needed
-- Automated responses and notifications
+Invoke tools exposed by Service Agents post-payment
 
-### 💾 Walrus Storage Integration
-- **Automatic file uploads**: Files sent via Telegram → stored on Walrus
-- **Decentralized persistence**: Data lives on Sui testnet
-- **Upload relay**: No SUI needed for gas fees, only WAL tokens
-- **Blob ID retrieval**: Get permanent URLs for stored files
-- **Metadata tracking**: Content type, size, epochs stored
-
-## How It Works
-
-### Workflow Execution Flow
-
-```
-User sends file to Telegram Bot
-         ↓
-Workflow triggered (via Inngest)
-         ↓
-File downloaded from Telegram
-         ↓
-Uploaded to Walrus Storage
-         ↓
-Blob ID & URL returned
-         ↓
-Response sent back to Telegram
-```
-
-### Walrus Storage Process
-
-1. **Trigger**: User sends a file to your Telegram bot
-2. **Download**: Workflow fetches the file from Telegram servers
-3. **Prepare**: File is converted to `WalrusFile` format with metadata
-4. **Upload**: Using the workflow's dedicated wallet, file is uploaded via Walrus relay
-5. **Certification**: Transaction recorded on Sui blockchain
-6. **Access**: File accessible at `https://aggregator.walrus-testnet.walrus.space/v1/{blobId}`
-
-### Architecture
-
-```
-┌─────────────────┐
-│  Telegram Bot   │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│  Next.js App    │
-│  (Frontend)     │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐      ┌──────────────────┐
-│   Inngest       │◄────►│   PostgreSQL     │
-│  (Workflows)    │      │   (Prisma)       │
-└────────┬────────┘      └──────────────────┘
-         │
-         ▼
-┌─────────────────┐      ┌──────────────────┐
-│  Walrus SDK     │◄────►│   Sui Testnet    │
-│  (@mysten)      │      │   (Blockchain)   │
-└────────┬────────┘      └──────────────────┘
-         │
-         ▼
-┌─────────────────┐
-│ Walrus Storage  │
-│   Network       │
-└─────────────────┘
-```
-
-## Technology Stack
-
-### Frontend
-- **Next.js 14** - React framework with App Router
-- **TypeScript** - Type-safe development
-- **Tailwind CSS** - Utility-first styling
-- **Radix UI** - Accessible component primitives
-- **React Flow** - Visual workflow canvas
-- **Recharts** - Data visualization
-
-### Backend
-- **tRPC** - End-to-end typesafe APIs
-- **Prisma** - Type-safe database ORM
-- **PostgreSQL** - Relational database
-- **Inngest** - Workflow orchestration and background jobs
-
-### Blockchain & Storage
-- **Walrus** - Decentralized storage network
-- **Sui SDK** - Blockchain interaction
-- **@mysten/dapp-kit** - Wallet connectivity
-- **@mysten/walrus** - Walrus file operations
-
-### Integrations
-- **Telegram Bot API** - Bot automation
-- **Sentry** - Error tracking and monitoring
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js 18+ or Bun
-- PostgreSQL database
-- Sui wallet (for testnet)
-- WAL tokens (from https://faucet.walrus.site/)
-
-### Installation
-
-```bash
-# Clone the repository
-git clone https://github.com/yourusername/shinrai.git
-cd shinrai
-
-# Install dependencies
-bun install
-# or
-npm install
-
-# Set up environment variables
-cp .env.example .env
-```
-
-### Environment Variables
-
-```env
-# Database
-DATABASE_URL="postgresql://..."
-
-# Telegram Bot
-TELEGRAM_BOT_TOKEN="your_bot_token"
-
-# Sui & Walrus (Testnet)
-SUI_NETWORK="testnet"
-WALRUS_UPLOAD_RELAY="https://upload-relay.testnet.walrus.space"
-
-# Inngest
-INNGEST_EVENT_KEY="..."
-INNGEST_SIGNING_KEY="..."
-
-# Sentry (Optional)
-SENTRY_DSN="..."
-```
-
-### Database Setup
-
-```bash
-# Generate Prisma client
-bunx prisma generate
-
-# Run migrations
-bunx prisma migrate deploy
-
-# (Optional) Open Prisma Studio
-bunx prisma studio
-```
-
-### Running the App
-
-```bash
-# Development mode
-bun dev
-
-# Production build
-bun build
-bun start
-```
-
-The app will be available at `http://localhost:3000`
-
-## Walrus Configuration
-
-### Setting Up Walrus Storage
-
-The Walrus client is configured in `src/config/connect.tsx`:
-
-```typescript
-import { getFullnodeUrl } from '@mysten/sui/client';
-import { walrus } from '@mysten/walrus';
-import { SuiJsonRpcClient } from '@mysten/sui/jsonRpc';
-
-export const client = new SuiJsonRpcClient({
-  url: getFullnodeUrl('testnet'),
-  network: 'testnet',
-}).$extend(walrus({
-  uploadRelay: {
-    host: 'https://upload-relay.testnet.walrus.space',
-    sendTip: {
-      max: 1_000, // Maximum tip in MIST
-    },
-  },
-}));
-```
-
-### Next.js Configuration for Walrus
-
-In `next.config.ts`, Walrus packages must be externalized:
-
-```typescript
-const nextConfig: NextConfig = {
-  serverExternalPackages: ['@mysten/walrus', '@mysten/walrus-wasm'],
-  // ... other config
-};
-```
-
-This prevents Next.js from bundling the WASM files, allowing proper server-side usage.
-
-### Workflow Wallet Setup
-
-Each workflow has its own Sui wallet for autonomous operations:
-
-1. **Create a workflow** in the app
-2. **Get the wallet address** from workflow settings
-3. **Fund it with WAL tokens** from https://faucet.walrus.site/
-4. The workflow can now upload files to Walrus autonomously
-
-## Usage
-
-### Creating a Workflow
-
-1. Navigate to `/workflows`
-2. Click **"New Workflow"**
-3. Add a **Telegram Trigger** node
-4. Add a **Walrus Storage** node
-5. Connect the nodes
-6. Save and activate the workflow
-
-### Connecting to Telegram
-
-1. Create a Telegram bot via [@BotFather](https://t.me/BotFather)
-2. Copy the bot token
-3. In your workflow, configure the Telegram trigger with your bot token
-4. Send files to your bot - they'll be uploaded to Walrus!
-
-### Retrieving Stored Files
-
-Files uploaded to Walrus can be accessed via:
-
-```
-https://aggregator.walrus-testnet.walrus.space/v1/{blobId}
-```
-
-Example:
-```
-https://aggregator.walrus-testnet.walrus.space/v1/C6xHH8CZzFMKQpd4TKq5jNUdHCVdnbZJGbVLlVMYYbg
-```
-
-## Project Structure
-
-```
-shinrai/
-├── src/
-│   ├── app/                    # Next.js app router pages
-│   │   ├── (dashboard)/        # Dashboard layout
-│   │   │   └── workflows/      # Workflow management
-│   │   └── api/                # API routes
-│   │       └── inngest/        # Inngest webhook
-│   ├── components/             # React components
-│   │   └── ui/                 # Shadcn UI components
-│   ├── config/                 # Configuration
-│   │   └── connect.tsx         # Walrus & Sui client
-│   ├── features/               # Feature modules
-│   │   ├── executions/         # Workflow execution
-│   │   │   └── components/
-│   │   │       └── walrus-nodes/  # Walrus upload executor
-│   │   └── workflows/          # Workflow management
-│   ├── inngest/                # Inngest functions
-│   │   ├── functions.ts        # Workflow executor
-│   │   └── channels/           # Event channels
-│   ├── lib/                    # Utilities
-│   │   └── db.ts               # Prisma client
-│   ├── server/                 # Server-side code
-│   │   └── api/                # tRPC routers
-│   └── trpc/                   # tRPC configuration
-├── prisma/                     # Database schema
-├── public/                     # Static assets
-├── next.config.ts              # Next.js config (Walrus externals)
-└── package.json
-```
-
-## Contributing
-
-We welcome contributions! Please:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-## Troubleshooting
-
-### "Not enough coins" error
-
-**Cause**: Workflow wallet lacks WAL tokens
-
-**Solution**:
-1. Check workflow wallet address in logs
-2. Visit https://faucet.walrus.site/
-3. Request WAL tokens for that address
-4. Retry the workflow
-
-### WASM file not found error
-
-**Cause**: Next.js trying to bundle Walrus WASM files
-
-**Solution**: Ensure `next.config.ts` has:
-```typescript
-serverExternalPackages: ['@mysten/walrus', '@mysten/walrus-wasm']
-```
-
-### Client is undefined error
-
-**Cause**: Walrus client not initialized properly
-
-**Solution**: Remove `"use client"` directive from `src/config/connect.tsx`
-
-## Resources
-
-- [Walrus Documentation](https://sdk.mystenlabs.com/walrus)
-- [Sui Documentation](https://docs.sui.io)
-- [Walrus Testnet Faucet](https://faucet.walrus.site/)
-- [Sui Testnet Faucet](https://faucet.testnet.sui.io/)
-- [Inngest Documentation](https://www.inngest.com/docs)
-
-## License
-
-MIT License - see LICENSE file for details
-
-## Status
-
-🚧 **Under Active Development** 🚧
-
-This project is in active development. Features and APIs may change.
+Key Responsibility
+The Client Agent does not provide services. It strictly orchestrates discovery, authorization, and consumption.
 
 ---
 
-Built with ❤️ using Walrus, Sui, and Next.js
+1. Service Agent (Provider-Side)
+
+Purpose
+Acts as a paid service provider. Exposes product or service functionality behind a mandatory x402 paywall.
+
+Capabilities
+
+Define product/service tools (APIs, computations, data access, etc.)
+
+Enforce payment by throwing an x402 Payment Required exception
+
+Verify payment signatures received from Client Agents
+
+Settle payments on the Monad chain
+
+Resume execution after successful payment verification
+
+Key Responsibility
+No free execution. Every meaningful action is cryptographically gated.
+
+---
+
+Workflow-Centric Design
+
+Workflow Editor
+
+Built using React Flow
+
+Agents (Client or Service) are instantiated as workflow nodes
+
+Each agent is tied to a workflow ID, which becomes its execution identity
+
+Service Agent Registration
+
+When a Service Agent is created, it exposes a “Register to Registry” action
+
+This publishes:
+
+Workflow ID
+
+Agent metadata
+
+Available tools
+
+Once registered, the Service Agent becomes discoverable by Client Agents
+
+---
+
+Registry & Discovery
+
+Central registry maintains all published Service Agents
+
+Client Agents query the registry to:
+
+Discover available services
+
+Resolve workflow IDs
+
+The workflow ID is the canonical routing key for all agent-to-agent communication
+
+---
+
+Communication Flow
+
+1. Client Agent selects a Service Agent from the registry
+2. Client sends a message referencing the Service Agent’s workflow ID
+3. Message hits the Service Agent API endpoint
+4. Backend extracts the workflow ID
+5. Inngest triggers:
+
+Session initialization
+
+Conversation execution within the correct workflow
+
+1. Service Agent either:
+
+Executes immediately (if already authorized), or
+
+Throws x402 and waits for payment confirmation
+
+---
+
+Payment Flow (x402 on Monad)
+
+1. Service Agent throws x402 Payment Required
+2. Client Agent receives payment requirements
+3. Client signs and submits payment using x402 tools
+4. Signed payment is sent back to Service Agent
+5. Service Agent:
+
+Verifies signature
+
+Settles payment on Monad
+
+1. Execution resumes and tools are unlocked
+
+This is deterministic, verifiable, and chain-enforced. No trust assumptions.
+
+---
+
+API Layer
+
+Service Agents expose a dedicated API endpoint
+
+Endpoint responsibilities:
+
+Receive messages from Client Agents
+
+Extract workflow ID
+
+Delegate execution to Inngest
+
+Maintain session and conversation state
+
+---
+
+Technology Stack Summary
+
+Framework: Next.js (TypeScript)
+
+Agent Runtime: Vercel AI SDK
+
+Workflow Visualization: React Flow
+
+Event Orchestration: Inngest
+
+Payments: x402 protocol on Monad
+
+Execution Model: Workflow-scoped, event-driven, payment-gated agents
+
+---
+
+Bottom Line
+
+This architecture delivers:
+
+Decentralized, pay-per-call AI services
+
+Strong payment enforcement at execution level
+
+Clear separation of consumer and provider agents
+
+Scalable, workflow-driven orchestration
