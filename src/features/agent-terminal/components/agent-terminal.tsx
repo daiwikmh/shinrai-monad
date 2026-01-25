@@ -305,16 +305,16 @@ export function AgentTerminal() {
 
   return (
     <>
-      <div className="flex flex-col h-full max-w-5xl mx-auto w-full p-4 overflow-hidden">
+      <div className="flex flex-col h-full max-w-7xl mx-auto w-full p-4 overflow-hidden bg-[#070709]">
         {/* Header */}
-        <div className="mb-4 pb-4 border-b shrink-0">
+        <div className="mb-4 pb-4 border-b border-[#232323] shrink-0">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-primary/10 rounded-lg shrink-0">
-              <SparklesIcon className="h-6 w-6 text-primary" />
+            <div className="p-2 bg-[#E1C4E9]/10 rounded-lg shrink-0">
+              <SparklesIcon className="h-6 w-6 text-[#E1C4E9]" />
             </div>
             <div className="min-w-0 flex-1">
-              <h1 className="text-2xl font-semibold">AI Agent Terminal</h1>
-              <p className="text-sm text-muted-foreground truncate">
+              <h1 className="text-2xl font-semibold text-white">AI Agent Terminal</h1>
+              <p className="text-sm text-[#94A3B8] truncate">
                 Interact with service agents through x402 payment protocol
               </p>
             </div>
@@ -330,12 +330,12 @@ export function AgentTerminal() {
               ))}
               {isLoading && (
                 <div className="flex items-start gap-3 w-full">
-                  <Avatar className="h-8 w-8 bg-primary/10 flex items-center justify-center shrink-0">
-                    <BotIcon className="h-4 w-4 text-primary" />
+                  <Avatar className="h-8 w-8 bg-[#E1C4E9]/10 flex items-center justify-center shrink-0 border border-[#232323]">
+                    <BotIcon className="h-4 w-4 text-[#E1C4E9]" />
                   </Avatar>
-                  <Card className="p-4 flex-1 min-w-0">
-                    <div className="flex items-center gap-2 text-muted-foreground">
-                      <Loader2Icon className="h-4 w-4 animate-spin" />
+                  <Card className="p-4 flex-1 min-w-0 bg-[#0B0B0E] border-[#232323] rounded-xl shadow-[0_0_25px_rgba(0,0,0,0.8)]">
+                    <div className="flex items-center gap-2 text-[#94A3B8]">
+                      <Loader2Icon className="h-4 w-4 animate-spin text-[#E1C4E9]" />
                       <span className="text-sm">Thinking...</span>
                     </div>
                   </Card>
@@ -346,7 +346,7 @@ export function AgentTerminal() {
         </div>
 
         {/* Input */}
-        <div className="mt-4 pt-4 border-t shrink-0">
+        <div className="mt-4 pt-4 border-t border-[#232323] shrink-0">
           <div className="flex gap-2">
             <Input
               value={input}
@@ -354,9 +354,9 @@ export function AgentTerminal() {
               onKeyDown={handleKeyDown}
               placeholder="What do you need? (e.g., 'list services', 'analyze my data')"
               disabled={isLoading}
-              className="flex-1"
+              className="flex-1 bg-black/50 border-[#232323] text-white placeholder:text-[#94A3B8] focus:border-[#E1C4E9] focus-visible:ring-[#E1C4E9]/20"
             />
-            <Button onClick={handleSendMessage} disabled={isLoading || !input.trim()} className="shrink-0">
+            <Button onClick={handleSendMessage} disabled={isLoading || !input.trim()} className="shrink-0 bg-[#E1C4E9] text-[#070709] hover:bg-[#E1C4E9]/90">
               {isLoading ? (
                 <Loader2Icon className="h-4 w-4 animate-spin" />
               ) : (
@@ -365,7 +365,7 @@ export function AgentTerminal() {
             </Button>
           </div>
           {sessionId && (
-            <p className="text-xs text-muted-foreground mt-2 truncate">
+            <p className="text-xs text-[#94A3B8] mt-2 truncate">
               Session: {sessionId}
             </p>
           )}
@@ -392,10 +392,10 @@ function MessageBubble({ message }: { message: Message }) {
     <div className={cn("flex items-start gap-3 w-full", isUser && "flex-row-reverse")}>
       <Avatar
         className={cn(
-          "h-8 w-8 flex items-center justify-center shrink-0",
+          "h-8 w-8 flex items-center justify-center shrink-0 border border-[#232323]",
           isUser
-            ? "bg-primary text-primary-foreground"
-            : "bg-primary/10 text-primary"
+            ? "bg-[#E1C4E9] text-[#070709]"
+            : "bg-[#E1C4E9]/10 text-[#E1C4E9]"
         )}
       >
         {isUser ? (
@@ -408,9 +408,10 @@ function MessageBubble({ message }: { message: Message }) {
       <div className={cn("flex-1 min-w-0 space-y-2", isUser && "flex flex-col items-end")}>
         <Card
           className={cn(
-            "p-4 w-full overflow-hidden",
-            isUser && "bg-primary text-primary-foreground",
-            isSystem && "bg-muted/50"
+            "p-4 w-full overflow-hidden rounded-xl border-[#232323]",
+            isUser && "bg-[#E1C4E9] text-[#070709] shadow-[0_0_25px_rgba(225,196,233,0.15)]",
+            isSystem && "bg-[#0B0B0E] text-white shadow-[0_0_25px_rgba(0,0,0,0.8)]",
+            !isUser && !isSystem && "bg-[#0B0B0E] text-white shadow-[0_0_25px_rgba(0,0,0,0.8)]"
           )}
         >
           <div className="text-sm leading-relaxed break-words hyphens-auto" style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
@@ -423,10 +424,10 @@ function MessageBubble({ message }: { message: Message }) {
           </div>
 
           {message.paymentRequired && message.paymentPolicy && (
-            <div className="mt-3 pt-3 border-t border-border/50">
+            <div className="mt-3 pt-3 border-t border-[#232323]">
               <div className="flex items-center gap-2 text-sm font-medium">
-                <CreditCardIcon className="h-4 w-4" />
-                <span>
+                <CreditCardIcon className="h-4 w-4 text-[#E1C4E9]" />
+                <span className={isUser ? "text-[#070709]" : "text-[#E1C4E9]"}>
                   Payment Required: {message.paymentPolicy.amount} {message.paymentPolicy.currency}
                 </span>
               </div>
@@ -442,7 +443,7 @@ function MessageBubble({ message }: { message: Message }) {
           </div>
         )}
 
-        <p className="text-xs text-muted-foreground px-1">
+        <p className="text-xs text-[#94A3B8] px-1">
           {message.timestamp.toLocaleTimeString()}
         </p>
       </div>
@@ -486,30 +487,30 @@ function ToolCallDisplay({ toolCall }: { toolCall: ToolCall }) {
   };
 
   return (
-    <Card className="p-3 bg-muted/30 border-muted w-full overflow-hidden">
+    <Card className="p-3 bg-black/50 border-[#232323] w-full overflow-hidden rounded-xl">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <Badge variant="secondary" className="text-xs shrink-0">
+          <Badge variant="secondary" className="text-xs shrink-0 bg-[#E1C4E9]/10 text-[#E1C4E9] border-[#232323]">
             {toolCall.name}
           </Badge>
-          <span className="text-xs text-muted-foreground truncate">
+          <span className="text-xs text-[#94A3B8] truncate">
             {getSummary()}
           </span>
           {toolCall.status === "pending" && (
-            <Loader2Icon className="h-3 w-3 animate-spin text-muted-foreground shrink-0" />
+            <Loader2Icon className="h-3 w-3 animate-spin text-[#E1C4E9] shrink-0" />
           )}
           {toolCall.status === "success" && (
-            <CheckCircle2Icon className="h-3 w-3 text-green-500 shrink-0" />
+            <CheckCircle2Icon className="h-3 w-3 text-[#E1C4E9] shrink-0" />
           )}
           {toolCall.status === "error" && (
-            <XCircleIcon className="h-3 w-3 text-destructive shrink-0" />
+            <XCircleIcon className="h-3 w-3 text-red-400 shrink-0" />
           )}
         </div>
         {toolCall.result && (
           <Button
             variant="ghost"
             size="sm"
-            className="h-6 px-2 text-xs shrink-0"
+            className="h-6 px-2 text-xs shrink-0 border-[#232323] text-[#94A3B8] hover:text-white hover:bg-[#0B0B0E]"
             onClick={() => setIsExpanded(!isExpanded)}
           >
             {isExpanded ? "Hide" : "Details"}
@@ -517,7 +518,7 @@ function ToolCallDisplay({ toolCall }: { toolCall: ToolCall }) {
         )}
       </div>
       {isExpanded && toolCall.result && (
-        <pre className="text-xs mt-2 p-2 bg-background/50 rounded text-muted-foreground overflow-x-auto max-h-48 overflow-y-auto">
+        <pre className="text-xs mt-2 p-2 bg-black rounded text-[#94A3B8] overflow-x-auto max-h-48 overflow-y-auto border border-[#232323]">
           {JSON.stringify(toolCall.result, null, 2)}
         </pre>
       )}
