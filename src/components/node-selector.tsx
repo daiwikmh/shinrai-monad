@@ -38,12 +38,12 @@ const triggerNodes: NodeTypeOption[] = [
     description: "Runs the flow on clicking a button. Good for getting started quickly",
     icon: SquareMousePointerIcon
   },
-  {
-    type: NodeType.GOOGLE_FORM_TRIGGER,
-    label: "Google Form Trigger",
-    description: "Runs the flow when a Google Form is submitted",
-    icon: "/logo/googleform.png"
-  },
+  // {
+  //   type: NodeType.GOOGLE_FORM_TRIGGER,
+  //   label: "Google Form Trigger",
+  //   description: "Runs the flow when a Google Form is submitted",
+  //   icon: "/logo/googleform.png"
+  // },
   {
     type: NodeType.TELEGRAM_TRIGGER,
     label: "Telegram Trigger",
@@ -65,12 +65,12 @@ const executionNodes: NodeTypeOption[] = [
     description: "Makes an request to OpenRouter api for llm chat",
     icon: "/logo/openrouter.png"
   },
-  {
-    type: NodeType.OPEN_AGENT_NODE,
-    label: "OpenAgent Node",
-    description: "Makes an request to OpenRouter api for llm with vercel agent and tools",
-    icon: "/logo/agent.png"
-  },
+  // {
+  //   type: NodeType.OPEN_AGENT_NODE,
+  //   label: "OpenAgent Node",
+  //   description: "Makes an request to OpenRouter api for llm with vercel agent and tools",
+  //   icon: "/logo/agent.png"
+  // },
   {
     type: NodeType.CLIENT_AGENT_NODE,
     label: "Client Agent",
@@ -82,13 +82,13 @@ const executionNodes: NodeTypeOption[] = [
     label: "Service Agent",
     description: "Provider-side service with x402 payment gateway and registry integration",
     icon: "/logo/agent.png"
-  },
-  {
-    type: NodeType.FILE_UPLOAD,
-    label: "File Upload",
-    description: "Uploads a file to a storage service",
-    icon: UploadCloudIcon
   }
+  // {
+  //   type: NodeType.FILE_UPLOAD,
+  //   label: "File Upload",
+  //   description: "Uploads a file to a storage service",
+  //   icon: UploadCloudIcon
+  // }
 ]
 
 const walrusNodes: NodeTypeOption[] = [

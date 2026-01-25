@@ -307,16 +307,14 @@ export function AgentTerminal() {
     <>
       <div className="flex flex-col h-full max-w-7xl mx-auto w-full p-4 overflow-hidden bg-[#070709]">
         {/* Header */}
-        <div className="mb-4 pb-4 border-b border-[#232323] shrink-0">
-          <div className="flex items-center gap-3">
+        <div className="mb-2 pb-4 border-b border-[#232323] shrink-0">
+          <div className="flex items-center gap-2">
             <div className="p-2 bg-[#E1C4E9]/10 rounded-lg shrink-0">
-              <SparklesIcon className="h-6 w-6 text-[#E1C4E9]" />
+              <SparklesIcon className="h-4 w-4 text-[#E1C4E9]" />
             </div>
             <div className="min-w-0 flex-1">
-              <h1 className="text-2xl font-semibold text-white">AI Agent Terminal</h1>
-              <p className="text-sm text-[#94A3B8] truncate">
-                Interact with service agents through x402 payment protocol
-              </p>
+              <h1 className="text-1xl font-semibold text-white">AI Agent Terminal</h1>
+             
             </div>
           </div>
         </div>

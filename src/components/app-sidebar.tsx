@@ -61,11 +61,11 @@ const menuItems = [
         icon: BotIcon,
         href: "/agent-terminal",
       },
-      {
-        title: "onchain",
-        icon: Link2Icon,
-        href: "/onchain",
-      },
+      // {
+      //   title: "onchain",
+      //   icon: Link2Icon,
+      //   href: "/onchain",
+      // },
     ],
   },
 ];
