@@ -58,7 +58,7 @@ export function AgentTerminal() {
       id: "welcome",
       role: "system",
       content:
-        "Welcome to Shinrai Agent Terminal.\n\nI can discover services and execute requests on your behalf.\n\nExamples:\n• \"list services\"\n• \"use [service] to analyze my data\"\n• \"check payment status\"\n\nWhat do you need?",
+        "👋 Welcome to Shinrai Agent Terminal\n\nI'm your AI concierge for discovering and using professional services on the Shinrai network.\n\n💡 **What I can do:**\n• Discover available services\n• Connect you with service providers\n• Handle payments securely through x402 protocol\n• Execute requests on your behalf\n\n**Try asking:**\n• \"Show me available services\"\n• \"I need weather data for Tokyo\"\n• \"Find a data analysis service\"\n\nHow can I assist you today?",
       timestamp: new Date(),
     },
   ]);
@@ -152,10 +152,26 @@ export function AgentTerminal() {
 
         setMessages((prev) => [...prev, assistantMessage]);
       } else if (data.success) {
+        // Extract plain text from response (handle both string and object formats)
+        let responseContent = data.response;
+        if (typeof data.response === "object" && data.response?.text) {
+          responseContent = data.response.text;
+        } else if (typeof data.response === "string") {
+          try {
+            const parsed = JSON.parse(data.response);
+            if (parsed?.text) {
+              responseContent = parsed.text;
+            }
+          } catch {
+            // Keep as is if not JSON
+            responseContent = data.response;
+          }
+        }
+
         const assistantMessage: Message = {
           id: data.messageId || Date.now().toString(),
           role: "assistant",
-          content: data.response,
+          content: responseContent,
           timestamp: new Date(),
           status: "success",
           toolCalls: data.toolCalls,
@@ -228,10 +244,26 @@ export function AgentTerminal() {
       const data = await response.json();
 
       if (data.success) {
+        // Extract plain text from response (handle both string and object formats)
+        let responseContent = data.response;
+        if (typeof data.response === "object" && data.response?.text) {
+          responseContent = data.response.text;
+        } else if (typeof data.response === "string") {
+          try {
+            const parsed = JSON.parse(data.response);
+            if (parsed?.text) {
+              responseContent = parsed.text;
+            }
+          } catch {
+            // Keep as is if not JSON
+            responseContent = data.response;
+          }
+        }
+
         const assistantMessage: Message = {
           id: data.messageId || Date.now().toString(),
           role: "assistant",
-          content: data.response,
+          content: responseContent,
           timestamp: new Date(),
           status: "success",
           toolCalls: data.toolCalls,
@@ -425,14 +457,30 @@ function ToolCallDisplay({ toolCall }: { toolCall: ToolCall }) {
   const getSummary = () => {
     if (toolCall.name === "listRegistry") {
       const count = toolCall.result?.count || 0;
+      const agents = toolCall.result?.agents || [];
+      if (count > 0 && agents.length > 0) {
+        const serviceNames = agents.slice(0, 2).map((a: any) => a.description || a.name).join(", ");
+        return count > 2 ? `${serviceNames}, and ${count - 2} more` : serviceNames;
+      }
       return `Found ${count} service${count !== 1 ? 's' : ''}`;
     } else if (toolCall.name === "sendMessage") {
       if (toolCall.result?.paymentRequired) {
         return "Payment required";
       }
-      return toolCall.result?.success ? "Message sent" : "Failed to send";
+      return toolCall.result?.success ? "Request sent successfully" : "Failed to send request";
     } else if (toolCall.name === "confirmAndPay") {
-      return toolCall.result?.success ? "Payment confirmed" : "Payment failed";
+      if (toolCall.result?.success) {
+        const amount = toolCall.result?.amount || 0;
+        const currency = toolCall.result?.currency || "USDC";
+        return `Payment of ${amount} ${currency} completed`;
+      }
+      return "Payment failed";
+    } else if (toolCall.name === "getMessageHistory") {
+      const count = toolCall.result?.messageCount || 0;
+      return `Retrieved ${count} message${count !== 1 ? 's' : ''}`;
+    } else if (toolCall.name === "verifyPaymentStatus") {
+      const status = toolCall.result?.paymentStatus;
+      return status ? `Payment status: ${status}` : "Checked payment status";
     }
     return toolCall.name;
   };

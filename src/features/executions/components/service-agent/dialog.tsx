@@ -48,6 +48,8 @@ const formSchema = z.object({
   serviceTools: z.string().min(1, { message: "Service tools description is required" }),
   paymentRequired: z.boolean(),
   paymentAmount: z.number().min(0).max(1000000),
+  requireStake: z.boolean(),
+  stakeAmount: z.number().min(0.1).max(10000),
   systemPrompt: z.string().optional(),
   maxRetries: z.number().min(1).max(20),
   maxTokens: z.number().min(256).max(8192),
@@ -79,6 +81,8 @@ export const ServiceAgentDialog = ({
       model: defaultValues.model ?? AVAILABLE_MODELS[0],
       paymentRequired: defaultValues.paymentRequired ?? false,
       paymentAmount: defaultValues.paymentAmount ?? 0,
+      requireStake: defaultValues.requireStake ?? false,
+      stakeAmount: defaultValues.stakeAmount ?? 0.1,
       systemPrompt: defaultValues.systemPrompt ?? "",
       maxRetries: defaultValues.maxRetries ?? 5,
       maxTokens: defaultValues.maxTokens ?? 4096,
@@ -97,6 +101,11 @@ export const ServiceAgentDialog = ({
     name: "paymentRequired",
   });
 
+  const watchRequireStake = useWatch({
+    control: form.control,
+    name: "requireStake",
+  });
+
   const handleSubmit = (values: z.infer<typeof formSchema>) => {
     onSubmit(values);
     onOpenChange(false);
@@ -112,6 +121,8 @@ export const ServiceAgentDialog = ({
         model: defaultValues.model ?? AVAILABLE_MODELS[0],
         paymentRequired: defaultValues.paymentRequired ?? false,
         paymentAmount: defaultValues.paymentAmount ?? 0,
+        requireStake: defaultValues.requireStake ?? false,
+        stakeAmount: defaultValues.stakeAmount ?? 0.1,
         systemPrompt: defaultValues.systemPrompt ?? "",
         maxRetries: defaultValues.maxRetries ?? 5,
         maxTokens: defaultValues.maxTokens ?? 4096,
@@ -304,6 +315,69 @@ export const ServiceAgentDialog = ({
                     </FormControl>
                     <FormDescription>
                       Amount in USDC required per service call
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+
+            {/* Require Stake Switch */}
+            <FormField
+              control={form.control}
+              name="requireStake"
+              render={({ field }) => (
+                <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
+                  <div className="space-y-0.5">
+                    <FormLabel className="text-base">
+                      Deposit Stake (AgentStaking)
+                    </FormLabel>
+                    <FormDescription>
+                      <div>
+                        Deposit USDC stake to become a verified service agent.
+                        Stake provides trust and enables escrow-based payments.
+                      </div>
+                      {watchRequireStake && (
+                        <div className="mt-2 text-xs text-blue-600">
+                          <span className="font-semibold">
+                            Stake will be deposited on-chain
+                          </span>{" "}
+                          - Minimum {0.1} USDC required. Stake can be withdrawn after 7-day timelock.
+                        </div>
+                      )}
+                    </FormDescription>
+                  </div>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                </FormItem>
+              )}
+            />
+
+            {/* Stake Amount */}
+            {watchRequireStake && (
+              <FormField
+                control={form.control}
+                name="stakeAmount"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Stake Amount (USDC)</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="number"
+                        min={0.1}
+                        max={10000}
+                        step={0.1}
+                        placeholder="0.1"
+                        {...field}
+                        onChange={(e) => field.onChange(parseFloat(e.target.value))}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      Stake amount in USDC (minimum 0.1 USDC). Higher stake increases trust.
                     </FormDescription>
                     <FormMessage />
                   </FormItem>

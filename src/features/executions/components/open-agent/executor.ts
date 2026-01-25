@@ -90,7 +90,7 @@ ${userPrompt}`
       const aiResult = await step.ai.wrap(
         "ai-agent-execution",
         generateText,{
-          model: openRouter.chat(data.model || "deepseek/deepseek-chat-v3.1"),
+          model: openRouter.chat(data.model || "openai/gpt-5-nano"),
           tools,
           system: data.systemPrompt || `You are a helpful AI agent executing within a workflow.
 You have access to the workflow context and can use Sui blockchain tools to perform transactions.
@@ -109,7 +109,7 @@ ${data.enableSuiTools ? `The workflow wallet address is: ${workflow.address}` : 
         agentResponse: {
           text: aiResult.steps.at(-1)?.content.at(-1),
           result: aiResult.steps,
-          model: data.model || "nex-agi/deepseek-v3.1-nex-n1:free",
+          model: data.model || "openai/gpt-5-nano",
         },
       };
 

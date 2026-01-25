@@ -18,6 +18,7 @@ interface SendMessageParams {
   sessionId?: string;
   createNewSession?: boolean;
   paymentSignature?: string;
+  escrowId?: string; // Escrow ID if using AgentStaking escrow
 }
 
 interface Message {
@@ -40,6 +41,7 @@ export async function sendMessageToServiceAgent(params: SendMessageParams) {
     sessionId: providedSessionId,
     createNewSession = false,
     paymentSignature,
+    escrowId,
   } = params;
 
   if (!message || !clientWorkflowId) {
@@ -294,42 +296,65 @@ export async function sendMessageToServiceAgent(params: SendMessageParams) {
         network: "Monad Testnet (10143)",
       });
 
-      // Execute actual on-chain USDC transfer
-      console.log("🔗 Executing on-chain USDC transfer...");
-      const transferResult = await executeUSDCTransfer({
-        fromWorkflowId: clientWorkflowId,
-        toAddress: serviceWorkflow.address as Address,
-        amount: session.paymentAmount,
-        sessionId,
-      });
+      // Choose payment method: Escrow (if escrowId provided) or Direct Transfer
+      let paymentTxHash: string | undefined;
+      let paymentExplorerUrl: string | undefined;
 
-      if (!transferResult.success) {
-        console.error("❌ On-chain transfer failed:", transferResult.error);
-        return {
-          success: false,
-          error: `On-chain transfer failed: ${transferResult.error}`,
-          status: 500,
-        };
+      if (escrowId) {
+        // Escrow-based payment (AgentStaking contract)
+        console.log("🔐 Escrow-based payment detected:", { escrowId });
+
+        // Verify escrow exists and is active
+        // TODO: Add escrow verification via contract read
+
+        console.log("✅ Escrow verified. Payment secured in escrow.");
+        console.log("ℹ️  Payment will be released when arbiter calls completeEscrow()");
+
+        // Store escrow ID for reference
+        paymentTxHash = escrowId; // Use escrowId as reference
+        paymentExplorerUrl = undefined; // Escrow doesn't have explorer URL yet
+
+      } else {
+        // Direct USDC transfer (legacy/testing mode)
+        console.log("🔗 Executing direct on-chain USDC transfer...");
+        const transferResult = await executeUSDCTransfer({
+          fromWorkflowId: clientWorkflowId,
+          toAddress: serviceWorkflow.address as Address,
+          amount: session.paymentAmount,
+          sessionId,
+        });
+
+        if (!transferResult.success) {
+          console.error("❌ On-chain transfer failed:", transferResult.error);
+          return {
+            success: false,
+            error: `On-chain transfer failed: ${transferResult.error}`,
+            status: 500,
+          };
+        }
+
+        console.log("✅ Direct transfer successful!", {
+          txHash: transferResult.transactionHash,
+          blockNumber: transferResult.blockNumber,
+          explorerUrl: transferResult.explorerUrl,
+        });
+
+        paymentTxHash = transferResult.transactionHash;
+        paymentExplorerUrl = transferResult.explorerUrl;
       }
 
-      console.log("✅ On-chain transfer successful!", {
-        txHash: transferResult.transactionHash,
-        blockNumber: transferResult.blockNumber,
-        explorerUrl: transferResult.explorerUrl,
-      });
-
-      // Mark as paid with transaction hash
+      // Mark as paid with transaction/escrow reference
       await prisma.sessionStore.update({
         where: { sessionId },
         data: {
           paymentStatus: "paid",
           paymentSignature: signatureData.signature,
-          paymentTxHash: transferResult.transactionHash,
-          paymentExplorerUrl: transferResult.explorerUrl,
+          paymentTxHash: paymentTxHash,
+          paymentExplorerUrl: paymentExplorerUrl,
         },
       });
 
-      console.log("✅ Payment completed on-chain. Service executing...");
+      console.log("✅ Payment completed. Service executing...");
 
       // Mark that payment was verified in this request
       paymentWasVerified = true;

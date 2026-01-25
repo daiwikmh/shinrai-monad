@@ -128,7 +128,7 @@ Your workflow ID is: ${workflow.id}`;
         agentResponse: {
           text: aiResult.steps.at(-1)?.content.at(-1),
           result: aiResult.steps,
-          model: data.model || "deepseek/deepseek-chat-v3.1",
+          model: data.model || "openai/gpt-5-nano",
         },
       };
 

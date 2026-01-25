@@ -7,6 +7,7 @@ import { ServiceAgentDialog, ServiceAgentFormValues } from "./dialog";
 import { useNodeStatus } from "../../hooks/use-node-status";
 import { fetchServiceAgentRealtimeToken } from "./actions";
 import { SERVICE_AGENT_CHANNEL_NAME } from "@/inngest/channels/service-agent";
+import { toast } from "sonner";
 
 type ServiceAgentNodeData = {
   variableName?: string;
@@ -16,6 +17,8 @@ type ServiceAgentNodeData = {
   model?: string;
   paymentRequired?: boolean;
   paymentAmount?: number;
+  requireStake?: boolean;
+  stakeAmount?: number;
   maxRetries?: number;
   maxTokens?: number;
   systemPrompt?: string | undefined;
@@ -35,6 +38,7 @@ export const ServiceAgentNode = memo((props: NodeProps<ServiceAgentNodeType>) =>
   });
 
   const handleSubmit = (values:ServiceAgentFormValues) => {
+    // Update node data
     setNodes((nodes) => nodes.map((node) =>{
       if(node.id === props.id) {
         return {
@@ -47,6 +51,13 @@ export const ServiceAgentNode = memo((props: NodeProps<ServiceAgentNodeType>) =>
       }
       return node;
     }))
+
+    // Show info about stake deposit
+    if (values.requireStake && values.stakeAmount) {
+      toast.info("Stake configured", {
+        description: `${values.stakeAmount} USDC stake will be deposited when workflow is executed`,
+      });
+    }
   };
 
   const handleOpenSettings = () => {
@@ -54,8 +65,10 @@ export const ServiceAgentNode = memo((props: NodeProps<ServiceAgentNodeType>) =>
   };
 
   const nodeData = props.data;
+  const stakeInfo = nodeData.requireStake ? ` [Staked: ${nodeData.stakeAmount} USDC]` : '';
+  const paymentInfo = nodeData.paymentRequired ? ` (${nodeData.paymentAmount} USDC/call)` : '';
   const description = nodeData.serviceName
-    ? `Service: ${nodeData.serviceName}${nodeData.paymentRequired ? ` (${nodeData.paymentAmount} USDC)` : ''}`
+    ? `Service: ${nodeData.serviceName}${paymentInfo}${stakeInfo}`
     : "No service configured";
 
   return (

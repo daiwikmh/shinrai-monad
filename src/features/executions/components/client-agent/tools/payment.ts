@@ -10,6 +10,7 @@ import {
   getSessionMessageHistory,
 } from "@/features/service-agent/lib/service-agent-service";
 import { generateX402PaymentSignature } from "@/lib/x402/payment-signer";
+import { createPaymentEscrow } from "@/lib/x402/staking-service";
 
 export const confirmAndPayTool = tool({
   description: `Confirm and pay for a service that requires payment (x402).
@@ -62,6 +63,28 @@ export const confirmAndPayTool = tool({
 
       console.log(`💰 Payment approved (${autoApprove ? 'AUTO' : 'USER'}): ${policy.price} ${currency} to ${serviceName}`);
 
+      // Create escrow for payment (locks funds until service completes)
+      console.log("🔐 Creating payment escrow on-chain...");
+      const escrowResult = await createPaymentEscrow({
+        clientWorkflowId,
+        serviceAgentAddress: policy.payTo,
+        amount,
+        sessionId,
+      });
+
+      if (!escrowResult.success) {
+        console.error("❌ Escrow creation failed:", escrowResult.error);
+        return {
+          success: false,
+          error: `Escrow creation failed: ${escrowResult.error}`,
+        };
+      }
+
+      console.log("✅ Escrow created successfully!", {
+        escrowId: escrowResult.escrowId,
+        txHash: escrowResult.transactionHash,
+      });
+
       // Generate EIP-712 payment signature for x402 protocol
       // Signed by CLIENT's wallet, paying to SERVICE's wallet
       const paymentSignature = await generateX402PaymentSignature(
@@ -76,15 +99,16 @@ export const confirmAndPayTool = tool({
         clientWorkflowId // ✅ CLIENT agent's workflow ID (for private key lookup)
       );
 
-      console.log("📤 x402: Retrying request with PAYMENT-SIGNATURE...");
+      console.log("📤 x402: Sending message with escrow proof...");
 
-      // Retry message with payment authorization (x402 protocol)
+      // Send message with payment signature and escrow proof
       const result = await sendMessageToServiceAgent({
         serviceWorkflowId,
         message,
         clientWorkflowId,
         sessionId,
         paymentSignature, // x402: PAYMENT-SIGNATURE (Base64-encoded in JSON)
+        escrowId: escrowResult.escrowId, // Escrow proof
       });
 
       if (!result.success) {
@@ -105,15 +129,16 @@ export const confirmAndPayTool = tool({
         currency: currency,
       };
 
-      // Build success message with transaction hash if available
-      let successMessage = `✅ Payment verified: ${policy.price} ${currency} to ${serviceName}.`;
-      if (paymentResponse.transactionHash) {
-        successMessage += `\n\n📜 Transaction Hash: ${paymentResponse.transactionHash}`;
-        if (paymentResponse.explorerUrl) {
-          successMessage += `\n🔍 Explorer: ${paymentResponse.explorerUrl}`;
+      // Build success message with escrow and transaction details
+      let successMessage = `✅ Payment secured in escrow: ${policy.price} ${currency}`;
+      successMessage += `\n\n🔐 Escrow ID: ${escrowResult.escrowId}`;
+      if (escrowResult.transactionHash) {
+        successMessage += `\n📜 Escrow TX: ${escrowResult.transactionHash}`;
+        if (escrowResult.explorerUrl) {
+          successMessage += `\n🔍 Explorer: ${escrowResult.explorerUrl}`;
         }
       }
-      successMessage += `\n\n🚀 Service executing...`;
+      successMessage += `\n\n🚀 Service executing... Payment will be released upon completion.`;
 
       return {
         success: true,
@@ -123,9 +148,9 @@ export const confirmAndPayTool = tool({
         sessionId: result.sessionId,
         messageId: result.messageId,
         paymentStatus: result.paymentStatus,
-        paymentResponse, // x402: PAYMENT-RESPONSE from service (includes txHash)
-        transactionHash: paymentResponse.transactionHash,
-        explorerUrl: paymentResponse.explorerUrl,
+        escrowId: escrowResult.escrowId,
+        escrowTransactionHash: escrowResult.transactionHash,
+        explorerUrl: escrowResult.explorerUrl,
         message: successMessage,
       };
     } catch (error) {

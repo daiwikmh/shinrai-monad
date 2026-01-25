@@ -50,7 +50,7 @@ Register to Registry: ✓ (toggle ON)
 Variable Name: myAgent
 Prompt: "Find a data analysis service and request analysis"
 Enable Service Agent Tools: ✓ (toggle ON)
-Model: deepseek/deepseek-chat-v3.1
+Model: openai/gpt-5-nano
 ```
 
 ### 3. Add Prompt Example

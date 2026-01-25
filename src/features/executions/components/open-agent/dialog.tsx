@@ -191,9 +191,9 @@ export const OpenAgentDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>AI Agent Configuration (DeepSeek)</DialogTitle>
+          <DialogTitle>AI Agent Configuration (gpt)</DialogTitle>
           <DialogDescription>
-            Configure an AI agent powered by DeepSeek with access to Sui
+            Configure an AI agent powered by gpt with access to Sui
             blockchain tools. The agent can analyze context and execute
             transactions.
           </DialogDescription>

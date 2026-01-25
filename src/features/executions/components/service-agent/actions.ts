@@ -69,3 +69,55 @@ export async function queryServiceAgents(filters?: {
     },
   });
 }
+
+/**
+ * Deposit stake for a service agent
+ * Registers the agent on-chain with the AgentStaking contract
+ */
+export async function depositServiceAgentStake(params: {
+  workflowId: string;
+  stakeAmount: number;
+}) {
+  "use server";
+
+  const { depositStake } = await import("@/lib/x402/staking-service");
+
+  try {
+    const result = await depositStake({
+      workflowId: params.workflowId,
+      amount: params.stakeAmount,
+    });
+
+    return result;
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Failed to deposit stake",
+      stakeAmount: params.stakeAmount,
+      agentAddress: "unknown",
+    };
+  }
+}
+
+/**
+ * Check stake status for a service agent
+ */
+export async function checkServiceAgentStake(params: {
+  agentAddress: string;
+}) {
+  "use server";
+
+  const { checkStakeStatus } = await import("@/lib/x402/staking-service");
+
+  try {
+    return await checkStakeStatus(params.agentAddress);
+  } catch (error) {
+    return {
+      hasMinimumStake: false,
+      stakeAmount: 0,
+      lockedInEscrow: 0,
+      availableStake: 0,
+      isActive: false,
+    };
+  }
+}

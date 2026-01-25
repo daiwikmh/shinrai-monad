@@ -101,7 +101,7 @@ Double-click the Service Agent node to open the configuration dialog:
 │   analyze_data, generate_report,        │
 │   create_visualization                  │
 │                                         │
-│ AI Model: deepseek/deepseek-chat-v3.1  │
+│ AI Model: openai/gpt-5-nano  │
 │                                         │
 │ [✓] x402 Payment Required               │
 │     Payment Amount: 0.05 USDC           │
@@ -177,7 +177,7 @@ Double-click the Client Agent node:
 ├─────────────────────────────────────────┤
 │ Variable Name: myAgent                  │
 │                                         │
-│ AI Model: deepseek/deepseek-chat-v3.1  │
+│ AI Model: openai/gpt-5-nano  │
 │                                         │
 │ Prompt / Task:                          │
 │   Discover data analysis services.      │

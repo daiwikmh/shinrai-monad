@@ -35,8 +35,7 @@ import { CredentialType } from "@/generated/prisma/enums";
 import Image from "next/image";
 
 export const AVAILABLE_MODELS = [
-  "deepseek/deepseek-chat-v3.1",
-  "nex-agi/deepseek-v3.1-nex-n1:free"
+  "openai/gpt-5-nano",
 ] as const;
 
 // Re-using the schema definition from the section above

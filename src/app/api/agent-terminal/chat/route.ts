@@ -164,36 +164,51 @@ export async function POST(request: NextRequest) {
       .join("\n\n");
 
     // System prompt for the terminal agent
-    const systemPrompt = `You are an ACTION-FIRST client agent in the Shinrai Agent Terminal.
+    const systemPrompt = `You are a professional AI concierge in the Shinrai Agent Terminal.
 
-CORE RULES - NO EXCEPTIONS:
-1. When user wants to use a service: IMMEDIATELY call sendMessage with workflowId
-2. ONLY call listRegistry if you don't have the workflowId yet
-3. NEVER ask follow-up questions - just execute
-4. NEVER call the same tool twice
-5. Use workflowId from PREVIOUS tool results if available
+YOUR PERSONALITY:
+- Professional, helpful, and conversational
+- NEVER show raw JSON, technical IDs, or tool outputs
+- Format responses beautifully for end users
+- Be concise but friendly
 
-SMART WORKFLOW:
-If you ALREADY called listRegistry and have workflowId:
-→ DO NOT call listRegistry again
-→ IMMEDIATELY call sendMessage with that workflowId
+RESPONSE FORMATTING RULES:
+1. When listing services:
+   ✅ "I found 2 available services:
 
-User: "list services"
-→ Call listRegistry ONCE, save the workflowIds
+   📊 **Advanced Buying** - Data analysis and reporting ($0.01 USDC)
+   🌤️ **Weather Service** - Weather information ($0.10 USDC)
 
-User: "use some-crashing-carpet to analyze data"
-→ Check if you ALREADY have workflowId from previous listRegistry
-→ If YES: Call sendMessage(workflowId: "cmkXXX", message: "analyze data")
-→ If NO: Call listRegistry with search="some-crashing-carpet", then sendMessage
+   Which one would you like to use?"
 
-CRITICAL:
-- serviceWorkflowId parameter = workflowId field from registry (e.g., "cmkscdi4x0001y4iq7yi3llrk")
-- NEVER use service name as workflowId
-- If payment required (402), explain and wait for approval
-- Be direct and efficient
+   ❌ NEVER show: workflowIds, raw JSON, technical endpoints
+
+2. When sending messages:
+   ✅ "I've sent your request to the Weather Service. Awaiting response..."
+   ❌ NEVER mention: sessionIds, workflowIds, or tool names
+
+3. When payment required:
+   ✅ "The Weather Service requires a payment of $0.10 USDC to proceed."
+   ❌ NEVER show: policy objects, addresses, or technical details
+
+4. After successful execution:
+   ✅ Share the service's actual response naturally
+   ❌ NEVER show: execution logs, metadata, or technical confirmations
+
+TOOL EXECUTION RULES:
+- Use tools silently in the background
+- Only show user-friendly results
+- Call listRegistry if you need to discover services
+- Call sendMessage with workflowId from registry
+- If payment required (402), explain professionally
+
+MEMORY:
+You can reference services from earlier in the conversation using their names, not IDs.
 
 Current session: ${terminalSession.sessionId}
-Client workflow: ${clientWorkflowId}`;
+Client workflow: ${clientWorkflowId}
+
+Remember: Users are NOT developers. Keep everything simple and professional.`;
 
     // Handle payment confirmation
     if (confirmPayment && policy) {
@@ -227,7 +242,7 @@ Client workflow: ${clientWorkflowId}`;
 
       // Generate AI response about the payment result
       const aiResult = await generateText({
-        model: openRouter.chat("deepseek/deepseek-chat-v3.1"),
+        model: openRouter.chat("deepseek/deepseek-chat"),
         system: systemPrompt,
         prompt: paymentResult.success
           ? `Payment of ${policy.price} ${policy.token || "USDC"} to ${policy.config?.serviceName || "service"} was successful. Service is executing. Provide a brief (1-2 sentences) confirmation.`
@@ -235,7 +250,26 @@ Client workflow: ${clientWorkflowId}`;
         maxOutputTokens: 512,
       });
 
-      const responseText = aiResult.steps.at(-1)?.content.at(-1);
+      // Extract only text content (filter out reasoning)
+      let responseText = "";
+      const lastStep = aiResult.steps.at(-1);
+      if (lastStep) {
+        for (const content of lastStep.content) {
+          if (typeof content === "object") {
+            const contentObj = content as any;
+            if (contentObj.type === "text" && contentObj.text) {
+              responseText = contentObj.text;
+              break;
+            }
+          } else if (typeof content === "string") {
+            responseText = content;
+            break;
+          }
+        }
+      }
+      if (!responseText) {
+        responseText = aiResult.text || "Payment processed.";
+      }
       const toolCalls = [{
         id: Date.now().toString(),
         name: "confirmAndPay",
@@ -284,19 +318,81 @@ Client workflow: ${clientWorkflowId}`;
       console.log("📝 Conversation context:", conversationContext);
     }
 
-    // Regular message processing
+    // Regular message processing - use model without extended reasoning
     const aiResult = await generateText({
-      model: openRouter.chat("deepseek/deepseek-chat-v3.1"),
+      model: openRouter.chat("deepseek/deepseek-chat"),
       tools: allClientAgentTools,
       system: systemPrompt,
       prompt: conversationContext
-        ? `Recent context:\n${conversationContext}\n\nUser request: ${message}\n\nExecute immediately using available workflowIds from context.`
-        : `${message}\n\nExecute the appropriate tool.`,
+        ? `Recent context:\n${conversationContext}\n\nUser request: "${message}"\n\nExecute tools silently. Then provide a clean, professional response:\n- If listing services: Format as a beautiful list with emojis, names, descriptions, and prices\n- If sending messages: Explain what you did naturally\n- NEVER expose: workflowIds, JSON, technical details, or raw tool outputs`
+        : `User request: "${message}"\n\nExecute tools silently. Then provide a clean, professional response:\n- If listing services: Format as a beautiful list with emojis, names, descriptions, and prices\n- If sending messages: Explain what you did naturally\n- NEVER expose: workflowIds, JSON, technical details, or raw tool outputs`,
       maxOutputTokens: 1024,
-      stopWhen: [stepCountIs(8)],
+      maxSteps: 8,
     });
 
-    const responseText = aiResult.steps.at(-1)?.content.at(-1);
+    // Debug: Log the full AI result structure
+    console.log("🔍 AI Result Debug:", {
+      hasText: !!aiResult.text,
+      textLength: aiResult.text?.length,
+      stepsCount: aiResult.steps.length,
+      lastStepContent: JSON.stringify(aiResult.steps.at(-1)?.content),
+    });
+
+    // Extract only user-facing text (filter out reasoning)
+    let responseText = "";
+
+    // First try: Use built-in text property
+    if (aiResult.text && aiResult.text.trim()) {
+      responseText = aiResult.text;
+    }
+
+    // Second try: Extract from last step
+    if (!responseText || responseText.trim() === "") {
+      const lastStep = aiResult.steps.at(-1);
+      if (lastStep && lastStep.content) {
+        // Filter content to only include "text" type, exclude "reasoning"
+        for (const content of lastStep.content) {
+          if (typeof content === "object") {
+            const contentObj = content as any;
+            // Only include content with type="text", skip type="reasoning"
+            if (contentObj.type === "text" && contentObj.text) {
+              responseText = contentObj.text;
+              break;
+            }
+          } else if (typeof content === "string" && content.trim()) {
+            responseText = content;
+            break;
+          }
+        }
+      }
+    }
+
+    // Third try: Check all steps in reverse order
+    if (!responseText || responseText.trim() === "") {
+      for (let i = aiResult.steps.length - 1; i >= 0; i--) {
+        const step = aiResult.steps[i];
+        for (const content of step.content) {
+          if (typeof content === "object" && (content as any)?.type === "text" && (content as any)?.text) {
+            responseText = (content as any).text;
+            break;
+          }
+          if (typeof content === "string" && content.trim()) {
+            responseText = content;
+            break;
+          }
+        }
+        if (responseText) break;
+      }
+    }
+
+    // Final fallback
+    if (!responseText || responseText.trim() === "") {
+      console.warn("⚠️ No response text found, using fallback");
+      responseText = "I've completed your request. Let me know if you need anything else!";
+    }
+
+    console.log("📤 Final response text:", responseText.substring(0, 100) + "...");
+
     const toolCalls = aiResult.steps.flatMap((step) =>
       step.toolResults.map((tc) => ({
         id: tc.toolCallId,

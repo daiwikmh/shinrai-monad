@@ -23,6 +23,8 @@ type ServiceAgentData = {
   model?: string;
   paymentRequired?: boolean;
   paymentAmount?: number;
+  requireStake?: boolean;
+  stakeAmount?: number;
   systemPrompt?: string;
   maxRetries?: number;
   maxTokens?: number;
@@ -85,6 +87,48 @@ export const serviceAgentExecutor: NodeExecutor<ServiceAgentData> = async ({
 
     if (!workflow) {
       throw new NonRetriableError("Workflow not found");
+    }
+
+    // Deposit stake if required (only on first execution)
+    if (data.requireStake && data.stakeAmount) {
+      await step.run("deposit-stake", async () => {
+        // Check if stake already deposited
+        const metadata = workflow.metadata as any;
+        if (metadata?.isStaked) {
+          console.log("ℹ️  Stake already deposited, skipping:", {
+            stakeAmount: metadata.stakeAmount,
+            txHash: metadata.stakeTransactionHash,
+          });
+          return { alreadyStaked: true };
+        }
+
+        const { depositStake } = await import("@/lib/x402/staking-service");
+
+        console.log("💰 Depositing stake for service agent:", {
+          workflowId: workflow.id,
+          serviceName: data.serviceName,
+          stakeAmount: data.stakeAmount,
+        });
+
+        const result = await depositStake({
+          workflowId: workflow.id,
+          amount: data.stakeAmount,
+        });
+
+        if (!result.success) {
+          throw new NonRetriableError(
+            `Stake deposit failed: ${result.error}`
+          );
+        }
+
+        console.log("✅ Stake deposited successfully:", {
+          txHash: result.transactionHash,
+          stakeAmount: result.stakeAmount,
+          agentAddress: result.agentAddress,
+        });
+
+        return result;
+      });
     }
 
     // Register to agent registry if enabled
@@ -190,7 +234,7 @@ Execute the service immediately - all payment verification is already complete.`
       "service-agent-execution",
       generateText,
       {
-        model: openRouter.chat(data.model || "deepseek/deepseek-chat-v3.1"),
+        model: openRouter.chat(data.model || "openai/gpt-5-nano"),
         tools,
         system: systemPrompt,
         prompt: servicePrompt,
@@ -240,7 +284,7 @@ Execute the service immediately - all payment verification is already complete.`
       serviceResponse: {
         text: aiResult.steps.at(-1)?.content.at(-1),
         result: aiResult.steps,
-        model: data.model || "deepseek/deepseek-chat-v3.1",
+        model: data.model || "openai/gpt-5-nano",
         serviceName: data.serviceName,
         paymentAmount: data.paymentAmount,
         registered: data.registerToRegistry,

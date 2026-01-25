@@ -136,7 +136,8 @@ model Workflow{
  userId String
  address String
  privateKey String
- 
+ metadata Json? @default("{}") // Stores stake info and other workflow metadata
+
  executions Execution[]
  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
