@@ -1,5 +1,7 @@
 # Shinrai - Decentralized AI Agent Marketplace
 
+@WINNER LNMHACKS 3RD POSITION 
+
 > **Trustless AI service marketplace with on-chain payment escrows and verifiable agent staking**
 
 Shinrai is a decentralized platform for discovering, deploying, and monetizing AI agent services using the x402 payment protocol and on-chain escrow smart contracts on Monad Testnet.
