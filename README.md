@@ -375,7 +375,7 @@ ENCRYPTION_KEY="32-byte-hex-key-for-wallet-encryption"
         paymentAmount: 0.05,
         requireStake: true,
         stakeAmount: 1.0,
-        model: "openai/gpt-5-nano",
+        model: "openai/gpt-5-mini",
         registerToRegistry: true
       }
     }

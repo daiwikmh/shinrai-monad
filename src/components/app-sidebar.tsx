@@ -91,13 +91,13 @@ const { disconnect } = useDisconnect();
           <SidebarMenuButton asChild className="gap-x-1 h-10 px-4">
             <Link href="/" prefetch>
               <Image
-                alt="Shinrai logo"
+                alt="Origami logo"
                 src={"/logo/logo.png"}
                 width={80}
                 height={80}
                 className="w-10"
               />
-              <span className="font-semibold text-lg">Shinrai</span>
+              <span className="font-semibold text-lg">Origami</span>
             </Link>
           </SidebarMenuButton>
         </SidebarMenuItem>

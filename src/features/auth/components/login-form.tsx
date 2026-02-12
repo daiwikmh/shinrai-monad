@@ -86,7 +86,7 @@ export function LoginForm() {
             Welcome Back
           </CardTitle>
           <CardDescription className="text-gray-500">
-            Securely log in to your Shinrai account
+            Securely log in to your Origami account
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-6 p-8">
@@ -159,7 +159,7 @@ export function LoginForm() {
             </form>
           </Form>
           <p className="text-center text-sm text-gray-500">
-            New to Shinrai?{" "}
+            New to Origami?{" "}
             <Link href="/signup" className="text-[#E1C4E9] hover:underline underline-offset-4 font-medium">
               Create an account
             </Link>

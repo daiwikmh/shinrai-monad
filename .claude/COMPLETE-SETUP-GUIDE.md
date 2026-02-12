@@ -101,7 +101,7 @@ Double-click the Service Agent node to open the configuration dialog:
 │   analyze_data, generate_report,        │
 │   create_visualization                  │
 │                                         │
-│ AI Model: openai/gpt-5-nano  │
+│ AI Model: openai/gpt-5-mini  │
 │                                         │
 │ [✓] x402 Payment Required               │
 │     Payment Amount: 0.05 USDC           │
@@ -177,7 +177,7 @@ Double-click the Client Agent node:
 ├─────────────────────────────────────────┤
 │ Variable Name: myAgent                  │
 │                                         │
-│ AI Model: openai/gpt-5-nano  │
+│ AI Model: openai/gpt-5-mini  │
 │                                         │
 │ Prompt / Task:                          │
 │   Discover data analysis services.      │

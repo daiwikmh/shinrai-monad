@@ -35,7 +35,7 @@ import { CredentialType } from "@/generated/prisma/enums";
 import Image from "next/image";
 
 export const AVAILABLE_MODELS = [
-  "openai/gpt-5-nano",
+  "openai/gpt-5-mini",
 ] as const;
 
 // Re-using the schema definition from the section above

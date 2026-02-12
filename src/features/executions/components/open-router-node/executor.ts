@@ -71,7 +71,7 @@ export const openRouterExecutor: NodeExecutor<OpenRouterData> = async ({
       "openRouter-generate-text",
       generateText,
       {
-        model: openRouter.chat(data.model || "openai/gpt-4o-mini"),
+        model: openRouter.chat(data.model || "openai/gpt-5-mini"),
         maxOutputTokens: 200,
         system: renderedSystemPrompt,
         prompt: renderedUserPrompt,

@@ -94,7 +94,7 @@ export function RegisterForm() {
             Create an Account
           </CardTitle>
           <CardDescription className="text-gray-500">
-            Join Shinrai to start your journey
+            Join Origami to start your journey
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-6 p-8">

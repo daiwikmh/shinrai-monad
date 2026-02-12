@@ -8,7 +8,7 @@ const AuthLayout = ({ children }: { children: React.ReactNode; }) => {
       <div className="flex w-full max-w-sm flex-col gap-6">
         <Link href="/" className="flex items-center gap-2 self-center font-medium">
           <Image src="/logo/logo.png" alt="Shinrai" width={60} height={60} />
-          Shinrai
+          Origami
         </Link>
       {children}
       </div>

@@ -147,8 +147,8 @@ export const WorkflowItem = ({data}: {data: Workflow}) => {
   href={`/workflows/${data.id}`}
   title={data.name}
   subtitle={<>
-    Updated {formatDistanceToNow(data.updatedAt, { addSuffix: true })}{" "}
-    &bull; Created { formatDistanceToNow(data.createdAt, { addSuffix: true })}{" "}
+    {/* Updated {formatDistanceToNow(data.updatedAt, { addSuffix: true })}{" "} */}
+    {/* &bull; Created { formatDistanceToNow(data.createdAt, { addSuffix: true })}{" "} */}
   </>}
   image={
     <div className="size-8 flex items-center justify-center">

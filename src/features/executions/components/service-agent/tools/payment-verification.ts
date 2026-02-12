@@ -1,110 +1,79 @@
 /**
  * x402 Payment Verification Tools for Service Agent
- * Handles payment signature verification and settlement via Monad facilitator
+ * Handles payment verification and settlement via x402-stacks facilitator
  */
 
 import { tool } from "ai";
 import { z } from "zod";
-
-/**
- * TODO: Implement EIP-712 signature verification
- * This should verify the signature against the Monad chain
- */
-async function verifyEIP712Signature(signature: string, policy: any): Promise<boolean> {
-  // TODO: Implement actual signature verification
-  // 1. Reconstruct EIP-712 typed data
-  // 2. Recover signer address from signature
-  // 3. Verify signer has sufficient balance
-  // 4. Verify signature matches expected format
-
-  // Placeholder verification
-  return signature.startsWith("0x_PAYMENT_SIGNATURE_");
-}
-
-/**
- * TODO: Integrate with Monad x402 Facilitator
- * This should call the facilitator to create escrow on Monad chain
- */
-async function createEscrow(paymentId: string, amount: number, signature: string): Promise<any> {
-  // TODO: Call Monad facilitator API
-  // POST /api/facilitator/escrow/create
-  // Body: { paymentId, amount, signature, chain: "monad" }
-
-  // Placeholder response
-  return {
-    success: true,
-    escrowId: `escrow_${paymentId}`,
-    transactionHash: `0x${Math.random().toString(16).substring(2)}`,
-    status: "locked",
-  };
-}
-
-/**
- * TODO: Integrate with Monad Slashing Contract
- * This should release escrowed funds to the service provider
- */
-async function settlePayment(escrowId: string, recipient: string): Promise<any> {
-  // TODO: Call Monad slashing contract
-  // Function: releaseEscrow(escrowId, recipient)
-
-  // Placeholder response
-  return {
-    success: true,
-    escrowId,
-    recipient,
-    transactionHash: `0x${Math.random().toString(16).substring(2)}`,
-    status: "settled",
-  };
-}
+import {
+  verifyPayment,
+  settlePayment,
+  type PaymentPayloadV2,
+  type PaymentRequirementsV2,
+  STACKS_NETWORKS,
+} from "@/lib/x402/stacks-payment";
+import prisma from "@/lib/db";
 
 export const verifyPaymentTool = tool({
-  description: `Verify a payment signature received from a client agent.
-  This checks the EIP-712 signature validity and verifies the payment details.
+  description: `Verify a payment received from a client agent via x402-stacks.
+  This checks the signed Stacks transaction validity via the facilitator.
   Use this before providing service to ensure payment authorization is valid.`,
   inputSchema: z.object({
     sessionId: z.string().describe("The session ID for this payment"),
-    signature: z.string().describe("The payment signature from X-PAYMENT header"),
-    expectedAmount: z.number().describe("The amount that should be paid (in USDC)"),
-    payerAddress: z.string().optional().describe("Expected payer wallet address"),
+    paymentSignature: z.string().describe("The base64-encoded payment payload from the client"),
+    expectedAmountMicroSTX: z.string().describe("The expected amount in microSTX"),
+    payTo: z.string().describe("Expected recipient Stacks address"),
   }),
-  execute: async ({ sessionId, signature, expectedAmount, payerAddress }) => {
+  execute: async ({ sessionId, paymentSignature, expectedAmountMicroSTX, payTo }) => {
     try {
-      // Verify signature
-      const isValid = await verifyEIP712Signature(signature, {
-        sessionId,
-        amount: expectedAmount,
-        payerAddress,
-      });
+      // Decode payment payload
+      let paymentPayload: PaymentPayloadV2;
+      try {
+        paymentPayload = JSON.parse(
+          Buffer.from(paymentSignature, "base64").toString("utf-8")
+        );
+      } catch {
+        try {
+          paymentPayload = JSON.parse(paymentSignature);
+        } catch {
+          return {
+            success: false,
+            verified: false,
+            error: "Invalid payment payload format",
+          };
+        }
+      }
 
-      if (!isValid) {
+      const paymentRequirements: PaymentRequirementsV2 = {
+        scheme: "exact",
+        network: STACKS_NETWORKS.TESTNET,
+        amount: expectedAmountMicroSTX,
+        asset: "STX",
+        payTo,
+        maxTimeoutSeconds: 300,
+      };
+
+      // Verify via facilitator
+      const verifyResult = await verifyPayment(
+        paymentPayload,
+        paymentRequirements
+      );
+
+      if (!verifyResult.isValid) {
         return {
           success: false,
           verified: false,
-          error: "Invalid payment signature",
-        };
-      }
-
-      // Create escrow on Monad chain
-      const escrow = await createEscrow(sessionId, expectedAmount, signature);
-
-      if (!escrow.success) {
-        return {
-          success: false,
-          verified: true,
-          escrowCreated: false,
-          error: "Failed to create escrow on Monad chain",
+          error: verifyResult.invalidReason || "Payment verification failed",
         };
       }
 
       return {
         success: true,
         verified: true,
-        escrowCreated: true,
-        escrowId: escrow.escrowId,
-        transactionHash: escrow.transactionHash,
-        amount: expectedAmount,
-        status: "locked",
-        message: `Payment of ${expectedAmount} USDC verified and locked in escrow`,
+        payer: verifyResult.payer,
+        amount: expectedAmountMicroSTX,
+        status: "verified",
+        message: `Payment verified from ${verifyResult.payer}`,
       };
     } catch (error) {
       return {
@@ -117,40 +86,67 @@ export const verifyPaymentTool = tool({
 });
 
 export const settlePaymentTool = tool({
-  description: `Settle a payment by releasing funds from escrow to the service provider.
+  description: `Settle a verified payment by broadcasting the transaction on Stacks.
   Use this after successfully completing the service to claim payment.`,
   inputSchema: z.object({
-    escrowId: z.string().describe("The escrow ID from payment verification"),
-    recipientAddress: z.string().describe("The service provider's wallet address to receive payment"),
+    paymentSignature: z.string().describe("The base64-encoded payment payload"),
+    expectedAmountMicroSTX: z.string().describe("Expected amount in microSTX"),
+    payTo: z.string().describe("Recipient Stacks address"),
     sessionId: z.string().describe("The session ID for tracking"),
   }),
-  execute: async ({ escrowId, recipientAddress, sessionId }) => {
+  execute: async ({ paymentSignature, expectedAmountMicroSTX, payTo, sessionId }) => {
     try {
-      // Settle payment on Monad chain
-      const settlement = await settlePayment(escrowId, recipientAddress);
+      // Decode payment payload
+      let paymentPayload: PaymentPayloadV2;
+      try {
+        paymentPayload = JSON.parse(
+          Buffer.from(paymentSignature, "base64").toString("utf-8")
+        );
+      } catch {
+        paymentPayload = JSON.parse(paymentSignature);
+      }
+
+      const paymentRequirements: PaymentRequirementsV2 = {
+        scheme: "exact",
+        network: STACKS_NETWORKS.TESTNET,
+        amount: expectedAmountMicroSTX,
+        asset: "STX",
+        payTo,
+        maxTimeoutSeconds: 300,
+      };
+
+      // Settle via facilitator (broadcasts the transaction)
+      const settlement = await settlePayment(
+        paymentPayload,
+        paymentRequirements
+      );
 
       if (!settlement.success) {
         return {
           success: false,
           settled: false,
-          error: "Failed to settle payment on Monad chain",
+          error: settlement.errorReason || "Settlement failed",
         };
       }
 
-      // TODO: Update session payment status in database
-      // await prisma.sessionStore.update({
-      //   where: { sessionId },
-      //   data: { paymentStatus: "settled" }
-      // });
+      // Update session payment status
+      await prisma.sessionStore.update({
+        where: { sessionId },
+        data: {
+          paymentStatus: "settled",
+          paymentTxHash: settlement.transaction,
+          paymentExplorerUrl: `https://explorer.stacks.co/txid/${settlement.transaction}?chain=testnet`,
+        },
+      });
 
       return {
         success: true,
         settled: true,
-        escrowId,
-        transactionHash: settlement.transactionHash,
-        recipient: recipientAddress,
+        transactionHash: settlement.transaction,
+        payer: settlement.payer,
+        network: settlement.network,
         status: "settled",
-        message: "Payment successfully settled and transferred to service provider",
+        message: "Payment settled and broadcast on Stacks",
       };
     } catch (error) {
       return {
@@ -163,26 +159,28 @@ export const settlePaymentTool = tool({
 });
 
 export const refundPaymentTool = tool({
-  description: `Refund a payment by releasing escrowed funds back to the client.
+  description: `Mark a payment as refunded. Unsigned Stacks transactions expire naturally.
   Use this if service cannot be completed or in case of errors.`,
   inputSchema: z.object({
-    escrowId: z.string().describe("The escrow ID from payment verification"),
-    refundAddress: z.string().describe("The client's wallet address to refund"),
+    sessionId: z.string().describe("The session ID to refund"),
     reason: z.string().describe("Reason for refund"),
   }),
-  execute: async ({ escrowId, refundAddress, reason }) => {
+  execute: async ({ sessionId, reason }) => {
     try {
-      // TODO: Call Monad slashing contract refund function
-      // Function: refundEscrow(escrowId, refundAddress, reason)
+      // Mark session as refunded in DB
+      await prisma.sessionStore.update({
+        where: { sessionId },
+        data: {
+          paymentStatus: "refunded",
+        },
+      });
 
       return {
         success: true,
         refunded: true,
-        escrowId,
-        recipient: refundAddress,
+        sessionId,
         reason,
-        transactionHash: `0x${Math.random().toString(16).substring(2)}`,
-        message: `Payment refunded to client. Reason: ${reason}`,
+        message: `Payment marked as refunded. Reason: ${reason}. Unsigned Stacks transactions expire naturally.`,
       };
     } catch (error) {
       return {

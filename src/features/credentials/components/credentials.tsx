@@ -141,13 +141,13 @@ export const CredentialItem = ({ data }: { data: Credential }) => {
     <EntityItem
       href={`/credentials/${data.id}`}
       title={data.name}
-      subtitle={
-        <>
-          Updated {formatDistanceToNow(data.updatedAt, { addSuffix: true })}{" "}
-          &bull; Created{" "}
-          {formatDistanceToNow(data.createdAt, { addSuffix: true })}{" "}
-        </>
-      }
+      // subtitle={
+      //   <>
+      //     Updated {formatDistanceToNow(data.updatedAt, { addSuffix: true })}{" "}
+      //     &bull; Created{" "}
+      //     {formatDistanceToNow(data.createdAt, { addSuffix: true })}{" "}
+      //   </>
+      // }
       image={
         <div className="size-8 flex items-center justify-center">
           <Image src={logo} alt={data.type} width={20} height={20} />

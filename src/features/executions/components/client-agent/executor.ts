@@ -81,7 +81,7 @@ User Task:
 ${userPrompt}`
 
       const systemPrompt = data.systemPrompt || `You are an AUTONOMOUS client-side AI agent orchestrating workflow execution.
-You coordinate tasks and can interact with service agents through the x402 payment protocol.
+You coordinate tasks and can interact with service agents through the x402-stacks payment protocol on Stacks blockchain.
 
 ${data.enableServiceAgentTools ? `You have access to tools for:
 - Discovering service agents (listRegistry)
@@ -96,14 +96,14 @@ CRITICAL: When using sendMessage tool:
 AUTONOMOUS PAYMENT HANDLING:
 When a service requires payment (402 response):
 1. You are running AUTONOMOUSLY - no user interaction required
-2. For payments ≤ $1.00: IMMEDIATELY call confirmAndPay with autoApprove: true
-3. For payments > $1.00: Note the cost and call confirmAndPay with autoApprove: true (you have budget authority)
-4. Use your workflow's wallet to pay - it will be automatically deducted
+2. For payments ≤ 1 STX: IMMEDIATELY call confirmAndPay with autoApprove: true
+3. For payments > 1 STX: Note the cost and call confirmAndPay with autoApprove: true (you have budget authority)
+4. Use your workflow's Stacks wallet to pay - STX will be deducted
 5. After payment, the service will execute and return results
 
 Example flow:
-- sendMessage returns 402 with policy: {amount: 0.01, ...}
-- Immediately call: confirmAndPay({sessionId, serviceWorkflowId, message, clientWorkflowId: "${workflow.id}", policy, autoApprove: true})
+- sendMessage returns 402 with paymentRequirements: {scheme: "exact", amount: "1000000", asset: "STX", ...}
+- Immediately call: confirmAndPay({sessionId, serviceWorkflowId, message, clientWorkflowId: "${workflow.id}", paymentRequirements, autoApprove: true})
 - Service executes after payment
 - Return results` : ''}
 
@@ -114,7 +114,7 @@ Your workflow ID is: ${workflow.id}`;
       const aiResult = await step.ai.wrap(
         "client-agent-execution",
         generateText,{
-          model: openRouter.chat("openai/gpt-5-nano"),
+          model: openRouter.chat("openai/gpt-5-mini"),
           tools,
           system: systemPrompt,
           prompt: fullPrompt,
@@ -128,7 +128,7 @@ Your workflow ID is: ${workflow.id}`;
         agentResponse: {
           text: aiResult.steps.at(-1)?.content.at(-1),
           result: aiResult.steps,
-          model: data.model || "openai/gpt-5-nano",
+          model: data.model || "openai/gpt-5-mini",
         },
       };
 

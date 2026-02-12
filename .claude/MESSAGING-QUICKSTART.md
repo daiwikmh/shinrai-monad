@@ -50,7 +50,7 @@ Register to Registry: ✓ (toggle ON)
 Variable Name: myAgent
 Prompt: "Find a data analysis service and request analysis"
 Enable Service Agent Tools: ✓ (toggle ON)
-Model: openai/gpt-5-nano
+Model: openai/gpt-5-mini
 ```
 
 ### 3. Add Prompt Example

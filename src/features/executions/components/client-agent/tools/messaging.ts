@@ -36,13 +36,13 @@ export const sendMessageTool = tool({
       // Handle x402 payment required
       if (result.status === 402 && result.paymentRequired) {
         console.log("x402 payment required - result:", JSON.stringify(result, null, 2));
-        console.log("x402 Policy:", JSON.stringify(result.policy, null, 2));
+        console.log("x402 paymentRequirements:", JSON.stringify(result.paymentRequirements, null, 2));
 
         return {
           success: false,
           paymentRequired: true,
           sessionId: result.sessionId,
-          policy: result.policy, // Standard x402 policy with config
+          paymentRequirements: result.paymentRequirements, // x402-stacks V2 payment requirements
           message: "Payment required to access this service. Use confirmAndPayTool to proceed.",
         };
       }

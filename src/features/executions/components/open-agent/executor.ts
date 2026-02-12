@@ -90,7 +90,7 @@ ${userPrompt}`
       const aiResult = await step.ai.wrap(
         "ai-agent-execution",
         generateText,{
-          model: openRouter.chat(data.model || "openai/gpt-5-nano"),
+          model: openRouter.chat(data.model || "openai/gpt-5-mini"),
           tools,
           system: data.systemPrompt || `You are a helpful AI agent executing within a workflow.
 You have access to the workflow context and can use Sui blockchain tools to perform transactions.
@@ -109,7 +109,7 @@ ${data.enableSuiTools ? `The workflow wallet address is: ${workflow.address}` : 
         agentResponse: {
           text: aiResult.steps.at(-1)?.content.at(-1),
           result: aiResult.steps,
-          model: data.model || "openai/gpt-5-nano",
+          model: data.model || "openai/gpt-5-mini",
         },
       };
 

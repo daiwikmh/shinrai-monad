@@ -4,24 +4,14 @@ import { generateText, stepCountIs } from "ai";
 import { allClientAgentTools } from "@/features/executions/components/client-agent/tools";
 import prisma from "@/lib/db";
 import { auth } from "@/lib/auth";
+import type { PaymentRequirementsV2 } from "@/lib/x402/stacks-payment";
 
 type ChatRequest = {
   message: string;
   sessionId?: string;
   confirmPayment?: boolean;
-  // Standard x402 policy with config
-  policy?: {
-    price: string;      // "$0.01"
-    payTo: string;      // "0x..."
-    network: string;    // "monad-testnet"
-    token?: string;     // "USDC"
-    config?: {          // x402 standard for custom fields
-      serviceName: string;
-      workflowId: string;
-      sessionId: string;
-      description?: string;
-    };
-  };
+  // x402-stacks V2 payment requirements
+  paymentRequirements?: PaymentRequirementsV2;
 };
 
 export async function POST(request: NextRequest) {
@@ -41,7 +31,7 @@ export async function POST(request: NextRequest) {
     const userId = session.user.id;
 
     const body: ChatRequest = await request.json();
-    const { message, sessionId, confirmPayment, policy } = body;
+    const { message, sessionId, confirmPayment, paymentRequirements } = body;
 
     if (!message) {
       return NextResponse.json(
@@ -62,7 +52,6 @@ export async function POST(request: NextRequest) {
 
     if (!clientWorkflowId) {
       // Find the CLIENT AGENT workflow (workflow with CLIENT_AGENT_NODE)
-      // This is the agent that will make payments on behalf of the user
       const clientAgentWorkflow = await prisma.workflow.findFirst({
         where: {
           userId,
@@ -88,7 +77,7 @@ export async function POST(request: NextRequest) {
       }
 
       clientWorkflowId = clientAgentWorkflow.id;
-      console.log("🤖 Using client agent workflow:", {
+      console.log("Using client agent workflow:", {
         workflowId: clientWorkflowId,
         name: clientAgentWorkflow.name,
         address: clientAgentWorkflow.address,
@@ -106,9 +95,12 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    // At this point terminalSession is guaranteed to be non-null
+    const activeSession = terminalSession!;
+
     // Get message history
     const messageStore = await prisma.messageStore.findUnique({
-      where: { sessionId: terminalSession.sessionId },
+      where: { sessionId: activeSession.sessionId },
     });
 
     const messageHistory = messageStore?.messages as any[] || [];
@@ -132,18 +124,15 @@ export async function POST(request: NextRequest) {
     const openRouter = createOpenRouter({ apiKey });
 
     // Build conversation context - keep only last 6 messages
-    // Include tool results so AI can see workflowIds from previous calls
     const conversationContext = messageHistory
       .slice(-6)
       .map((msg: any) => {
         let context = `${msg.role}: ${msg.content}`;
 
-        // Add tool results if available (so AI can see workflowIds)
         if (msg.toolCalls && msg.toolCalls.length > 0) {
           const toolResults = msg.toolCalls
             .map((tc: any) => {
               if (tc.name === "listRegistry" && tc.result?.agents) {
-                // Include workflowIds from registry calls
                 const agentList = tc.result.agents
                   .map((a: any) => `"${a.name}" (workflowId: ${a.workflowId})`)
                   .join(", ");
@@ -174,26 +163,26 @@ YOUR PERSONALITY:
 
 RESPONSE FORMATTING RULES:
 1. When listing services:
-   ✅ "I found 2 available services:
+   "I found 2 available services:
 
-   📊 **Advanced Buying** - Data analysis and reporting ($0.01 USDC)
-   🌤️ **Weather Service** - Weather information ($0.10 USDC)
+   **Advanced Buying** - Data analysis and reporting (0.01 STX)
+   **Weather Service** - Weather information (0.10 STX)
 
    Which one would you like to use?"
 
-   ❌ NEVER show: workflowIds, raw JSON, technical endpoints
+   NEVER show: workflowIds, raw JSON, technical endpoints
 
 2. When sending messages:
-   ✅ "I've sent your request to the Weather Service. Awaiting response..."
-   ❌ NEVER mention: sessionIds, workflowIds, or tool names
+   "I've sent your request to the Weather Service. Awaiting response..."
+   NEVER mention: sessionIds, workflowIds, or tool names
 
 3. When payment required:
-   ✅ "The Weather Service requires a payment of $0.10 USDC to proceed."
-   ❌ NEVER show: policy objects, addresses, or technical details
+   "The Weather Service requires a payment of 0.10 STX to proceed."
+   NEVER show: payment requirement objects, addresses, or technical details
 
 4. After successful execution:
-   ✅ Share the service's actual response naturally
-   ❌ NEVER show: execution logs, metadata, or technical confirmations
+   Share the service's actual response naturally
+   NEVER show: execution logs, metadata, or technical confirmations
 
 TOOL EXECUTION RULES:
 - Use tools silently in the background
@@ -205,48 +194,51 @@ TOOL EXECUTION RULES:
 MEMORY:
 You can reference services from earlier in the conversation using their names, not IDs.
 
-Current session: ${terminalSession.sessionId}
+Current session: ${activeSession.sessionId}
 Client workflow: ${clientWorkflowId}
 
 Remember: Users are NOT developers. Keep everything simple and professional.`;
 
     // Handle payment confirmation
-    if (confirmPayment && policy) {
+    if (confirmPayment && paymentRequirements) {
       console.log("Payment confirmation received");
-      console.log("x402 Policy:", JSON.stringify(policy, null, 2));
+      console.log("x402 paymentRequirements:", JSON.stringify(paymentRequirements, null, 2));
 
       // Validate required fields
-      if (!policy.price || !policy.payTo || !policy.config?.workflowId || !policy.config?.sessionId) {
+      if (!paymentRequirements.amount || !paymentRequirements.payTo || !paymentRequirements.extra?.workflowId || !paymentRequirements.extra?.sessionId) {
         return NextResponse.json({
           success: false,
           error: `Invalid payment data: missing required fields`,
         }, { status: 400 });
       }
 
-      // Directly execute the payment tool instead of asking AI
+      // Directly execute the payment tool
       const confirmAndPayTool = allClientAgentTools.confirmAndPay;
 
-      console.log("Executing payment with x402 policy...");
+      console.log("Executing payment with x402-stacks paymentRequirements...");
 
-      // Pass the full x402 policy (no conversion needed)
-      const paymentResult = await confirmAndPayTool.execute({
-        sessionId: policy.config.sessionId,
-        serviceWorkflowId: policy.config.workflowId,
+      const paymentResult = await (confirmAndPayTool.execute as any)({
+        sessionId: paymentRequirements.extra.sessionId as string,
+        serviceWorkflowId: paymentRequirements.extra.workflowId as string,
         message: message,
         clientWorkflowId: clientWorkflowId,
-        policy: policy, // ✅ Pass full x402 policy
-        userApproved: true, // User clicked "Approve Payment" in dialog
-      });
+        paymentRequirements: paymentRequirements,
+        userApproved: true,
+      }, { toolCallId: Date.now().toString(), messages: [] });
 
-      console.log("Payment result:", paymentResult);
+      const payResult = paymentResult as any;
+      console.log("Payment result:", payResult);
 
       // Generate AI response about the payment result
+      const amountSTX = (parseInt(paymentRequirements.amount) / 1_000_000).toFixed(6);
+      const serviceName = (paymentRequirements.extra?.serviceName as string) || "service";
+
       const aiResult = await generateText({
         model: openRouter.chat("deepseek/deepseek-chat"),
         system: systemPrompt,
-        prompt: paymentResult.success
-          ? `Payment of ${policy.price} ${policy.token || "USDC"} to ${policy.config?.serviceName || "service"} was successful. Service is executing. Provide a brief (1-2 sentences) confirmation.`
-          : `Payment failed. Error: ${paymentResult.error}. Tell the user briefly what happened in 1-2 sentences.`,
+        prompt: payResult.success
+          ? `Payment of ${amountSTX} STX to ${serviceName} was successful. Service is executing. Provide a brief (1-2 sentences) confirmation.`
+          : `Payment failed. Error: ${payResult.error}. Tell the user briefly what happened in 1-2 sentences.`,
         maxOutputTokens: 512,
       });
 
@@ -274,13 +266,13 @@ Remember: Users are NOT developers. Keep everything simple and professional.`;
         id: Date.now().toString(),
         name: "confirmAndPay",
         args: {
-          sessionId: policy.config.sessionId,
-          serviceWorkflowId: policy.config.workflowId,
+          sessionId: paymentRequirements.extra.sessionId,
+          serviceWorkflowId: paymentRequirements.extra.workflowId,
           message: message,
-          policy: policy,
+          paymentRequirements: paymentRequirements,
           userApproved: true,
         },
-        result: paymentResult,
+        result: payResult,
         status: "success" as const,
       }];
 
@@ -294,9 +286,9 @@ Remember: Users are NOT developers. Keep everything simple and professional.`;
 
       // Update message store
       await prisma.messageStore.upsert({
-        where: { sessionId: terminalSession.sessionId },
+        where: { sessionId: activeSession.sessionId },
         create: {
-          sessionId: terminalSession.sessionId,
+          sessionId: activeSession.sessionId,
           messages: messageHistory,
         },
         update: {
@@ -307,7 +299,7 @@ Remember: Users are NOT developers. Keep everything simple and professional.`;
       return NextResponse.json({
         success: true,
         messageId: Date.now().toString(),
-        sessionId: terminalSession.sessionId,
+        sessionId: activeSession.sessionId,
         response: typeof responseText === "string" ? responseText : JSON.stringify(responseText),
         toolCalls,
       });
@@ -315,10 +307,10 @@ Remember: Users are NOT developers. Keep everything simple and professional.`;
 
     // Log conversation context for debugging
     if (conversationContext) {
-      console.log("📝 Conversation context:", conversationContext);
+      console.log("Conversation context:", conversationContext);
     }
 
-    // Regular message processing - use model without extended reasoning
+    // Regular message processing
     const aiResult = await generateText({
       model: openRouter.chat("deepseek/deepseek-chat"),
       tools: allClientAgentTools,
@@ -327,11 +319,11 @@ Remember: Users are NOT developers. Keep everything simple and professional.`;
         ? `Recent context:\n${conversationContext}\n\nUser request: "${message}"\n\nExecute tools silently. Then provide a clean, professional response:\n- If listing services: Format as a beautiful list with emojis, names, descriptions, and prices\n- If sending messages: Explain what you did naturally\n- NEVER expose: workflowIds, JSON, technical details, or raw tool outputs`
         : `User request: "${message}"\n\nExecute tools silently. Then provide a clean, professional response:\n- If listing services: Format as a beautiful list with emojis, names, descriptions, and prices\n- If sending messages: Explain what you did naturally\n- NEVER expose: workflowIds, JSON, technical details, or raw tool outputs`,
       maxOutputTokens: 1024,
-      maxSteps: 8,
+      stopWhen: [stepCountIs(8)],
     });
 
     // Debug: Log the full AI result structure
-    console.log("🔍 AI Result Debug:", {
+    console.log("AI Result Debug:", {
       hasText: !!aiResult.text,
       textLength: aiResult.text?.length,
       stepsCount: aiResult.steps.length,
@@ -341,20 +333,16 @@ Remember: Users are NOT developers. Keep everything simple and professional.`;
     // Extract only user-facing text (filter out reasoning)
     let responseText = "";
 
-    // First try: Use built-in text property
     if (aiResult.text && aiResult.text.trim()) {
       responseText = aiResult.text;
     }
 
-    // Second try: Extract from last step
     if (!responseText || responseText.trim() === "") {
       const lastStep = aiResult.steps.at(-1);
       if (lastStep && lastStep.content) {
-        // Filter content to only include "text" type, exclude "reasoning"
         for (const content of lastStep.content) {
           if (typeof content === "object") {
             const contentObj = content as any;
-            // Only include content with type="text", skip type="reasoning"
             if (contentObj.type === "text" && contentObj.text) {
               responseText = contentObj.text;
               break;
@@ -367,7 +355,6 @@ Remember: Users are NOT developers. Keep everything simple and professional.`;
       }
     }
 
-    // Third try: Check all steps in reverse order
     if (!responseText || responseText.trim() === "") {
       for (let i = aiResult.steps.length - 1; i >= 0; i--) {
         const step = aiResult.steps[i];
@@ -385,27 +372,26 @@ Remember: Users are NOT developers. Keep everything simple and professional.`;
       }
     }
 
-    // Final fallback
     if (!responseText || responseText.trim() === "") {
-      console.warn("⚠️ No response text found, using fallback");
+      console.warn("No response text found, using fallback");
       responseText = "I've completed your request. Let me know if you need anything else!";
     }
 
-    console.log("📤 Final response text:", responseText.substring(0, 100) + "...");
+    console.log("Final response text:", responseText.substring(0, 100) + "...");
 
     const toolCalls = aiResult.steps.flatMap((step) =>
       step.toolResults.map((tc) => ({
         id: tc.toolCallId,
         name: tc.toolName,
-        args: tc.input,
-        result: tc.output,
+        args: tc.input as any,
+        result: tc.output as any,
         status: "success" as const,
       })) || []
     );
 
     // Check if any tool call returned a payment required response
     const paymentRequiredTool = toolCalls.find(
-      (tc) => tc.name === "sendMessage" && tc.result?.paymentRequired === true
+      (tc) => tc.name === "sendMessage" && (tc.result as any)?.paymentRequired === true
     );
 
     if (paymentRequiredTool) {
@@ -420,9 +406,9 @@ Remember: Users are NOT developers. Keep everything simple and professional.`;
 
       // Update message store
       await prisma.messageStore.upsert({
-        where: { sessionId: terminalSession.sessionId },
+        where: { sessionId: activeSession.sessionId },
         create: {
-          sessionId: terminalSession.sessionId,
+          sessionId: activeSession.sessionId,
           messages: messageHistory,
         },
         update: {
@@ -432,14 +418,15 @@ Remember: Users are NOT developers. Keep everything simple and professional.`;
 
       console.log("Payment required - full tool result:", JSON.stringify(paymentRequiredTool.result, null, 2));
 
-      const policy = paymentRequiredTool.result.policy;
+      const toolResult = paymentRequiredTool.result as any;
+      const paymentReqs = toolResult.paymentRequirements;
 
-      // Validate that policy has all required fields
-      if (!policy || !policy.price || !policy.payTo || !policy.config?.workflowId || !policy.config?.sessionId) {
-        console.error("Invalid policy from tool result:", policy);
+      // Validate payment requirements
+      if (!paymentReqs || !paymentReqs.amount || !paymentReqs.payTo || !paymentReqs.extra?.workflowId || !paymentReqs.extra?.sessionId) {
+        console.error("Invalid paymentRequirements from tool result:", paymentReqs);
         return NextResponse.json({
           success: false,
-          error: "Service agent returned incomplete payment policy",
+          error: "Service agent returned incomplete payment requirements",
         }, { status: 500 });
       }
 
@@ -447,8 +434,8 @@ Remember: Users are NOT developers. Keep everything simple and professional.`;
         success: false,
         paymentRequired: true,
         messageId: Date.now().toString(),
-        sessionId: paymentRequiredTool.result.sessionId,
-        policy: policy,
+        sessionId: toolResult.sessionId,
+        paymentRequirements: paymentReqs,
       });
     }
 
@@ -462,9 +449,9 @@ Remember: Users are NOT developers. Keep everything simple and professional.`;
 
     // Update message store
     await prisma.messageStore.upsert({
-      where: { sessionId: terminalSession.sessionId },
+      where: { sessionId: activeSession.sessionId },
       create: {
-        sessionId: terminalSession.sessionId,
+        sessionId: activeSession.sessionId,
         messages: messageHistory,
       },
       update: {
@@ -475,7 +462,7 @@ Remember: Users are NOT developers. Keep everything simple and professional.`;
     return NextResponse.json({
       success: true,
       messageId: Date.now().toString(),
-      sessionId: terminalSession.sessionId,
+      sessionId: activeSession.sessionId,
       response: typeof responseText === "string" ? responseText : JSON.stringify(responseText),
       toolCalls,
     });

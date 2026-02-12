@@ -28,7 +28,7 @@ export type Message = {
   toolCalls?: ToolCall[];
   status?: "pending" | "success" | "error";
   paymentRequired?: boolean;
-  paymentPolicy?: PaymentPolicy;
+  paymentRequirements?: PaymentRequirements;
 };
 
 export type ToolCall = {
@@ -39,16 +39,19 @@ export type ToolCall = {
   status: "pending" | "success" | "error";
 };
 
-export type PaymentPolicy = {
-  price: string;      // "$0.01" - x402 standard
-  payTo: string;      // "0x..." - x402 standard
-  network: string;    // "monad-testnet" - x402 standard
-  token?: string;     // "USDC" - x402 standard (optional)
-  config?: {          // x402 standard for custom fields
-    serviceName: string;
+export type PaymentRequirements = {
+  scheme: string;
+  network: string;
+  amount: string;       // microSTX
+  asset: string;        // "STX"
+  payTo: string;        // "ST..." Stacks address
+  maxTimeoutSeconds: number;
+  extra?: {
+    serviceName?: string;
     description?: string;
-    workflowId: string;
-    sessionId: string;
+    workflowId?: string;
+    sessionId?: string;
+    [key: string]: unknown;
   };
 };
 
@@ -58,7 +61,7 @@ export function AgentTerminal() {
       id: "welcome",
       role: "system",
       content:
-        "👋 Welcome to Shinrai Agent Terminal\n\nI'm your AI concierge for discovering and using professional services on the Shinrai network.\n\n💡 **What I can do:**\n• Discover available services\n• Connect you with service providers\n• Handle payments securely through x402 protocol\n• Execute requests on your behalf\n\n**Try asking:**\n• \"Show me available services\"\n• \"I need weather data for Tokyo\"\n• \"Find a data analysis service\"\n\nHow can I assist you today?",
+        "👋 Welcome to Origami Agent Terminal\n\nI'm your AI concierge for discovering and using professional services on the Origami network.\n\n💡 **What I can do:**\n• Discover available services\n• Connect you with service providers\n• Handle payments securely through x402 protocol\n• Execute requests on your behalf\n\n**Try asking:**\n• \"Show me available services\"\n• \"I need weather data for Tokyo\"\n• \"Find a data analysis service\"\n\nHow can I assist you today?",
       timestamp: new Date(),
     },
   ]);
@@ -66,7 +69,7 @@ export function AgentTerminal() {
   const [isLoading, setIsLoading] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [pendingPayment, setPendingPayment] = useState<{
-    policy: any; // x402 standard policy with config
+    paymentRequirements: PaymentRequirements;
     sessionId: string;
     message: string;
     messageId: string;
@@ -129,12 +132,12 @@ export function AgentTerminal() {
 
       if (data.paymentRequired) {
         // Handle payment required
-        const serviceName = data.policy?.config?.serviceName || "Service";
-        const amount = data.policy?.price || "$0";
-        const token = data.policy?.token || "USDC";
+        const pr = data.paymentRequirements;
+        const serviceName = pr?.extra?.serviceName || "Service";
+        const amountSTX = pr?.amount ? (parseInt(pr.amount) / 1_000_000).toFixed(6) : "0";
 
         setPendingPayment({
-          policy: data.policy,
+          paymentRequirements: pr,
           sessionId: data.sessionId,
           message: input,
           messageId: data.messageId,
@@ -143,11 +146,11 @@ export function AgentTerminal() {
         const assistantMessage: Message = {
           id: data.messageId,
           role: "assistant",
-          content: `The service "${serviceName}" requires payment of ${amount} ${token} to proceed.\n\nWould you like to approve this payment?`,
+          content: `The service "${serviceName}" requires payment of ${amountSTX} STX to proceed.\n\nWould you like to approve this payment?`,
           timestamp: new Date(),
           status: "success",
           paymentRequired: true,
-          paymentPolicy: data.policy,
+          paymentRequirements: pr,
         };
 
         setMessages((prev) => [...prev, assistantMessage]);
@@ -237,7 +240,7 @@ export function AgentTerminal() {
           message: pendingPayment.message,
           sessionId: pendingPayment.sessionId,
           confirmPayment: true,
-          policy: pendingPayment.policy,
+          paymentRequirements: pendingPayment.paymentRequirements,
         }),
       });
 
@@ -373,7 +376,7 @@ export function AgentTerminal() {
       {/* Payment Approval Dialog */}
       {pendingPayment && (
         <PaymentApprovalDialog
-          policy={pendingPayment.policy}
+          paymentRequirements={pendingPayment.paymentRequirements}
           onApprove={() => handlePaymentApproval(true)}
           onCancel={() => handlePaymentApproval(false)}
         />
@@ -421,12 +424,12 @@ function MessageBubble({ message }: { message: Message }) {
             ))}
           </div>
 
-          {message.paymentRequired && message.paymentPolicy && (
+          {message.paymentRequired && message.paymentRequirements && (
             <div className="mt-3 pt-3 border-t border-[#232323]">
               <div className="flex items-center gap-2 text-sm font-medium">
                 <CreditCardIcon className="h-4 w-4 text-[#E1C4E9]" />
                 <span className={isUser ? "text-[#070709]" : "text-[#E1C4E9]"}>
-                  Payment Required: {message.paymentPolicy.amount} {message.paymentPolicy.currency}
+                  Payment Required: {(parseInt(message.paymentRequirements.amount) / 1_000_000).toFixed(6)} STX
                 </span>
               </div>
             </div>
@@ -458,7 +461,7 @@ function ToolCallDisplay({ toolCall }: { toolCall: ToolCall }) {
       const count = toolCall.result?.count || 0;
       const agents = toolCall.result?.agents || [];
       if (count > 0 && agents.length > 0) {
-        const serviceNames = agents.slice(0, 2).map((a: any) => a.description || a.name).join(", ");
+        const serviceNames = agents.slice(0, 2).map((a: any) => a.name).join(", ");
         return count > 2 ? `${serviceNames}, and ${count - 2} more` : serviceNames;
       }
       return `Found ${count} service${count !== 1 ? 's' : ''}`;
@@ -516,7 +519,7 @@ function ToolCallDisplay({ toolCall }: { toolCall: ToolCall }) {
         )}
       </div>
       {isExpanded && toolCall.result && (
-        <pre className="text-xs mt-2 p-2 bg-black rounded text-[#94A3B8] overflow-x-auto max-h-48 overflow-y-auto border border-[#232323]">
+        <pre className="text-xs mt-2 p-2 bg-black rounded text-[#94A3B8] overflow-x-auto max-h-48 overflow-y-auto border border-[#232323] whitespace-pre-wrap break-words">
           {JSON.stringify(toolCall.result, null, 2)}
         </pre>
       )}

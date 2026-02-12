@@ -23,8 +23,6 @@ type ServiceAgentData = {
   model?: string;
   paymentRequired?: boolean;
   paymentAmount?: number;
-  requireStake?: boolean;
-  stakeAmount?: number;
   systemPrompt?: string;
   maxRetries?: number;
   maxTokens?: number;
@@ -32,21 +30,19 @@ type ServiceAgentData = {
 };
 
 /**
- * Service Agent Executor with x402 Payment Protocol
+ * Service Agent Executor with x402 Payment Protocol (Stacks)
  *
- * x402 Payment Flow (per Monad docs):
+ * x402 Payment Flow (x402-stacks V2):
  * 1. Client requests service → API route receives request
- * 2. If payment required and no X-PAYMENT header:
- *    - API returns 402 with payment policy in JSON
- * 3. Client signs payment transaction (EIP-712)
- * 4. Client retries request with X-PAYMENT header containing signature
- * 5. API verifies signature and locks funds in Monad escrow
+ * 2. If payment required and no payment-signature header:
+ *    - API returns 402 with paymentRequirements in x402 V2 format
+ * 3. Client signs Stacks STX transfer transaction
+ * 4. Client retries request with payment-signature header (base64 PaymentPayloadV2)
+ * 5. API verifies and settles via x402-stacks facilitator
  * 6. API triggers this executor with paymentVerified=true in context
  * 7. Service executes and returns results
- * 8. Funds released from escrow to service provider
  *
  * This executor ONLY runs when payment is verified (or service is free).
- * Payment verification happens in: /api/service-agent/[workflowId]/message
  */
 export const serviceAgentExecutor: NodeExecutor<ServiceAgentData> = async ({
   data,
@@ -87,48 +83,6 @@ export const serviceAgentExecutor: NodeExecutor<ServiceAgentData> = async ({
 
     if (!workflow) {
       throw new NonRetriableError("Workflow not found");
-    }
-
-    // Deposit stake if required (only on first execution)
-    if (data.requireStake && data.stakeAmount) {
-      await step.run("deposit-stake", async () => {
-        // Check if stake already deposited
-        const metadata = workflow.metadata as any;
-        if (metadata?.isStaked) {
-          console.log("ℹ️  Stake already deposited, skipping:", {
-            stakeAmount: metadata.stakeAmount,
-            txHash: metadata.stakeTransactionHash,
-          });
-          return { alreadyStaked: true };
-        }
-
-        const { depositStake } = await import("@/lib/x402/staking-service");
-
-        console.log("💰 Depositing stake for service agent:", {
-          workflowId: workflow.id,
-          serviceName: data.serviceName,
-          stakeAmount: data.stakeAmount,
-        });
-
-        const result = await depositStake({
-          workflowId: workflow.id,
-          amount: data.stakeAmount,
-        });
-
-        if (!result.success) {
-          throw new NonRetriableError(
-            `Stake deposit failed: ${result.error}`
-          );
-        }
-
-        console.log("✅ Stake deposited successfully:", {
-          txHash: result.transactionHash,
-          stakeAmount: result.stakeAmount,
-          agentAddress: result.agentAddress,
-        });
-
-        return result;
-      });
     }
 
     // Register to agent registry if enabled
@@ -207,9 +161,9 @@ Execute the service as requested by the client.`;
       `You are a service provider agent executing the "${data.serviceName}" service.
 
 PAYMENT STATUS:
-${paymentVerified ? `✅ Payment verified cryptographically via x402 protocol
+${paymentVerified ? `Payment verified via x402-stacks protocol
 - Client: ${clientWorkflowId}
-- Amount: ${data.paymentAmount} USDC
+- Amount: ${data.paymentAmount} STX
 - Status: AUTHORIZED
 
 You can now execute the service - payment authorization is confirmed.` : "This is a free service - no payment required."}
@@ -234,7 +188,7 @@ Execute the service immediately - all payment verification is already complete.`
       "service-agent-execution",
       generateText,
       {
-        model: openRouter.chat(data.model || "openai/gpt-5-nano"),
+        model: openRouter.chat(data.model || "openai/gpt-5-mini"),
         tools,
         system: systemPrompt,
         prompt: servicePrompt,
@@ -284,7 +238,7 @@ Execute the service immediately - all payment verification is already complete.`
       serviceResponse: {
         text: aiResult.steps.at(-1)?.content.at(-1),
         result: aiResult.steps,
-        model: data.model || "openai/gpt-5-nano",
+        model: data.model || "openai/gpt-5-mini",
         serviceName: data.serviceName,
         paymentAmount: data.paymentAmount,
         registered: data.registerToRegistry,

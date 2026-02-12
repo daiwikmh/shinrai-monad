@@ -54,70 +54,15 @@ export async function registerServiceAgent(params: {
  * Query available service agents from the registry
  */
 export async function queryServiceAgents(filters?: {
-  minimumStake?: number;
   serviceType?: string;
 }) {
   "use server";
 
   const prisma = (await import("@/lib/db")).default;
 
-  // For now, return all registered agents
-  // TODO: Add filtering by stake and service type from Monad contract
   return await prisma.agentRegistry.findMany({
     orderBy: {
       id: 'desc',
     },
   });
-}
-
-/**
- * Deposit stake for a service agent
- * Registers the agent on-chain with the AgentStaking contract
- */
-export async function depositServiceAgentStake(params: {
-  workflowId: string;
-  stakeAmount: number;
-}) {
-  "use server";
-
-  const { depositStake } = await import("@/lib/x402/staking-service");
-
-  try {
-    const result = await depositStake({
-      workflowId: params.workflowId,
-      amount: params.stakeAmount,
-    });
-
-    return result;
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Failed to deposit stake",
-      stakeAmount: params.stakeAmount,
-      agentAddress: "unknown",
-    };
-  }
-}
-
-/**
- * Check stake status for a service agent
- */
-export async function checkServiceAgentStake(params: {
-  agentAddress: string;
-}) {
-  "use server";
-
-  const { checkStakeStatus } = await import("@/lib/x402/staking-service");
-
-  try {
-    return await checkStakeStatus(params.agentAddress);
-  } catch (error) {
-    return {
-      hasMinimumStake: false,
-      stakeAmount: 0,
-      lockedInEscrow: 0,
-      availableStake: 0,
-      isActive: false,
-    };
-  }
 }

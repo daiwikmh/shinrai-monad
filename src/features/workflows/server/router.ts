@@ -6,7 +6,7 @@ import { PAGINATION } from "@/config/constants";
 import { NodeType } from "@/generated/prisma/enums";
 import type { Edge, Node } from "@xyflow/react";
 import { inngest } from "@/inngest/client";
-import { Wallet } from "ethers";
+import { generateKeypair } from "@/lib/x402/stacks-payment";
 import { encrypt } from "@/lib/encryption";
 
 export const workflowsRouter = createTRPCRouter({
@@ -28,15 +28,15 @@ export const workflowsRouter = createTRPCRouter({
       return workflow;
     }),
   create: protectedProcedure.mutation(({ ctx }) => {
-    // Create a NEW wallet for each workflow
-    const wallet = Wallet.createRandom();
+    // Create a NEW Stacks keypair for each workflow
+    const keypair = generateKeypair("testnet");
 
     return prisma.workflow.create({
       data: {
         name: generateSlug(3),
         userId: ctx.auth.user.id,
-        privateKey: encrypt(`${wallet.privateKey}`),
-        address: `${wallet.address}`,
+        privateKey: encrypt(keypair.privateKey),
+        address: keypair.address,
         nodes: {
           create: [
             {

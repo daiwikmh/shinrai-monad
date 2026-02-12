@@ -1,6 +1,6 @@
 /**
  * x402 Payment Tools for Client Agent
- * Handles payment confirmation and signing for service agent access
+ * Handles payment confirmation and signing for service agent access via Stacks/x402-stacks
  */
 
 import { tool } from "ai";
@@ -9,148 +9,156 @@ import {
   sendMessageToServiceAgent,
   getSessionMessageHistory,
 } from "@/features/service-agent/lib/service-agent-service";
-import { generateX402PaymentSignature } from "@/lib/x402/payment-signer";
-import { createPaymentEscrow } from "@/lib/x402/staking-service";
+import {
+  microSTXtoSTX,
+  STACKS_NETWORKS,
+  type PaymentPayloadV2,
+  type PaymentRequirementsV2,
+} from "@/lib/x402/stacks-payment";
+import { X402PaymentClient, createExpirationTimestamp } from "x402-stacks";
+import { decrypt } from "@/lib/encryption";
+import prisma from "@/lib/db";
 
 export const confirmAndPayTool = tool({
-  description: `Confirm and pay for a service that requires payment (x402).
-  This tool generates a payment signature and retries the message with payment authorization.
+  description: `Confirm and pay for a service that requires payment (x402-stacks).
+  This tool signs a Stacks payment transaction and retries the message with payment authorization.
   Use this after receiving a 402 Payment Required response.
 
   For autonomous agents: Set autoApprove to true to auto-pay.
   For terminal/UI: Only set userApproved to true after user confirms.`,
-  inputSchema: z.object({
+  parameters: z.object({
     sessionId: z.string().describe("The session ID from the 402 response"),
     serviceWorkflowId: z.string().describe("The service agent's workflow ID"),
     message: z.string().describe("The original message to send after payment"),
     clientWorkflowId: z.string().describe("Your workflow ID (the client agent)"),
-    policy: z.object({
-      price: z.string().describe("Price in dollar format (e.g., '$0.01')"),
-      payTo: z.string().describe("Service agent's wallet address"),
-      network: z.string().describe("Blockchain network (e.g., 'monad-testnet')"),
-      token: z.string().optional().describe("Token symbol (e.g., 'USDC')"),
-      config: z.object({
-        serviceName: z.string(),
-        workflowId: z.string(),
-        sessionId: z.string(),
-        description: z.string().optional(),
-      }).describe("Additional service metadata"),
-    }).describe("The x402 payment policy from the 402 response"),
+    paymentRequirements: z.object({
+      scheme: z.string().describe("Payment scheme (e.g., 'exact')"),
+      network: z.string().describe("Network in CAIP-2 format (e.g., 'stacks:2147483648')"),
+      amount: z.string().describe("Amount in microSTX"),
+      asset: z.string().describe("Asset identifier (e.g., 'STX')"),
+      payTo: z.string().describe("Recipient Stacks address (ST...)"),
+      maxTimeoutSeconds: z.number().optional().default(300),
+      extra: z.record(z.any()).optional(),
+    }).describe("The x402-stacks V2 payment requirements from the 402 response"),
     userApproved: z.boolean().optional().default(false).describe("Whether the user/agent has approved the payment. Terminal UI sets this."),
     autoApprove: z.boolean().optional().default(false).describe("For autonomous agents: automatically approve payments under a threshold"),
   }),
-  execute: async ({ sessionId, serviceWorkflowId, message, clientWorkflowId, policy, userApproved, autoApprove }) => {
+  execute: async ({ sessionId, serviceWorkflowId, message, clientWorkflowId, paymentRequirements, userApproved, autoApprove }) => {
     try {
-      // Extract amount from x402 price format ("$0.01" -> 0.01)
-      const amount = parseFloat(policy.price.replace('$', ''));
-      const currency = policy.token || "USDC";
-      const serviceName = policy.config.serviceName;
+      // Convert amount from microSTX to STX for display
+      const amountSTX = microSTXtoSTX(paymentRequirements.amount);
+      const amountNum = parseFloat(amountSTX);
 
-      // Auto-approve for autonomous agents
-      // Terminal UI: userApproved must be true (set after user clicks "Approve")
-      // Autonomous agents: autoApprove can be true for automatic payment
-      const shouldApprove = userApproved || (autoApprove && amount <= 10); // Auto-approve up to $10
+      // Auto-approve for autonomous agents (up to 10 STX)
+      const shouldApprove = userApproved || (autoApprove && amountNum <= 10);
 
       if (!shouldApprove) {
         return {
           success: false,
           error: "Payment requires approval",
           requiresApproval: true,
-          policy,
-          message: `Payment of ${policy.price} ${currency} requires approval. Set userApproved: true or autoApprove: true.`,
+          paymentRequirements,
+          message: `Payment of ${amountSTX} STX requires approval. Set userApproved: true or autoApprove: true.`,
         };
       }
 
-      console.log(`💰 Payment approved (${autoApprove ? 'AUTO' : 'USER'}): ${policy.price} ${currency} to ${serviceName}`);
+      console.log(`Payment approved (${autoApprove ? 'AUTO' : 'USER'}): ${amountSTX} STX to ${paymentRequirements.extra?.serviceName || 'service'}`);
 
-      // Create escrow for payment (locks funds until service completes)
-      console.log("🔐 Creating payment escrow on-chain...");
-      const escrowResult = await createPaymentEscrow({
-        clientWorkflowId,
-        serviceAgentAddress: policy.payTo,
-        amount,
-        sessionId,
+      // Load client's private key and create payment client
+      const workflow = await prisma.workflow.findUnique({
+        where: { id: clientWorkflowId },
       });
 
-      if (!escrowResult.success) {
-        console.error("❌ Escrow creation failed:", escrowResult.error);
+      if (!workflow?.privateKey) {
+        return { success: false, error: "Client workflow not found or has no private key" };
+      }
+
+      const privateKey = decrypt(workflow.privateKey);
+      if (!privateKey) {
+        return { success: false, error: "Failed to decrypt private key" };
+      }
+
+      // Create x402 payment client and sign payment
+      const paymentClient = new X402PaymentClient({
+        privateKey,
+        network: "testnet",
+      });
+
+      // Sign the payment (creates a signed Stacks transaction)
+      const signResult = await paymentClient.signPayment({
+        maxAmountRequired: paymentRequirements.amount,
+        resource: `/api/service-agent/${serviceWorkflowId}`,
+        payTo: paymentRequirements.payTo,
+        network: "testnet",
+        nonce: Date.now().toString(),
+        expiresAt: createExpirationTimestamp(paymentRequirements.maxTimeoutSeconds || 300),
+      });
+
+      if (!signResult.success) {
         return {
           success: false,
-          error: `Escrow creation failed: ${escrowResult.error}`,
+          error: `Payment signing failed: ${signResult.error || "Unknown error"}`,
         };
       }
 
-      console.log("✅ Escrow created successfully!", {
-        escrowId: escrowResult.escrowId,
-        txHash: escrowResult.transactionHash,
-      });
-
-      // Generate EIP-712 payment signature for x402 protocol
-      // Signed by CLIENT's wallet, paying to SERVICE's wallet
-      const paymentSignature = await generateX402PaymentSignature(
-        {
-          serviceName: serviceName,
-          amount: amount,
-          currency: currency,
-          paymentAddress: policy.payTo, // ✅ SERVICE agent's wallet address
-          workflowId: serviceWorkflowId, // Service being paid (in message)
-          sessionId,
+      // Construct V2 payment payload
+      const paymentPayload: PaymentPayloadV2 = {
+        x402Version: 2,
+        accepted: paymentRequirements as PaymentRequirementsV2,
+        payload: {
+          transaction: signResult.signedTransaction,
         },
-        clientWorkflowId // ✅ CLIENT agent's workflow ID (for private key lookup)
-      );
+      };
 
-      console.log("📤 x402: Sending message with escrow proof...");
+      // Encode as base64 for transmission
+      const encodedPayload = Buffer.from(JSON.stringify(paymentPayload)).toString("base64");
 
-      // Send message with payment signature and escrow proof
+      console.log("x402-stacks: Sending message with signed payment...");
+
+      // Send message with payment signature
       const result = await sendMessageToServiceAgent({
         serviceWorkflowId,
         message,
         clientWorkflowId,
         sessionId,
-        paymentSignature, // x402: PAYMENT-SIGNATURE (Base64-encoded in JSON)
-        escrowId: escrowResult.escrowId, // Escrow proof
+        paymentSignature: encodedPayload,
       });
 
       if (!result.success) {
-        console.error("❌ Payment failed:", result.error);
+        console.error("Payment failed:", result.error);
         return {
           success: false,
           error: result.error || "Payment failed",
-          paymentSignature,
         };
       }
 
-      console.log("✅ x402: Payment verified. Service executing...");
+      console.log("x402-stacks: Payment verified. Service executing...");
 
-      // x402: PAYMENT-RESPONSE received (includes transaction hash)
       const paymentResponse = result.paymentResponse || {
         verified: true,
-        amount: amount,
-        currency: currency,
+        amount: amountSTX,
+        currency: "STX",
       };
 
-      // Build success message with escrow and transaction details
-      let successMessage = `✅ Payment secured in escrow: ${policy.price} ${currency}`;
-      successMessage += `\n\n🔐 Escrow ID: ${escrowResult.escrowId}`;
-      if (escrowResult.transactionHash) {
-        successMessage += `\n📜 Escrow TX: ${escrowResult.transactionHash}`;
-        if (escrowResult.explorerUrl) {
-          successMessage += `\n🔍 Explorer: ${escrowResult.explorerUrl}`;
+      let successMessage = `Payment completed: ${amountSTX} STX`;
+      if (paymentResponse.transactionHash) {
+        successMessage += `\nTransaction: ${paymentResponse.transactionHash}`;
+        if (paymentResponse.explorerUrl) {
+          successMessage += `\nExplorer: ${paymentResponse.explorerUrl}`;
         }
       }
-      successMessage += `\n\n🚀 Service executing... Payment will be released upon completion.`;
+      successMessage += `\nService executing... awaiting response.`;
 
       return {
         success: true,
         paid: true,
-        amount: amount,
-        currency: currency,
+        amount: amountSTX,
+        currency: "STX",
         sessionId: result.sessionId,
         messageId: result.messageId,
         paymentStatus: result.paymentStatus,
-        escrowId: escrowResult.escrowId,
-        escrowTransactionHash: escrowResult.transactionHash,
-        explorerUrl: escrowResult.explorerUrl,
+        transactionHash: paymentResponse.transactionHash,
+        explorerUrl: paymentResponse.explorerUrl,
         message: successMessage,
       };
     } catch (error) {

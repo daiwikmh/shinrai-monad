@@ -1,15 +1,19 @@
 /**
  * Service Agent Service
  * Core business logic for service agent messaging and session management
- * This is used by both API routes and direct function calls (from tools)
+ * Uses x402-stacks for payment verification and settlement
  */
 
 import prisma from "@/lib/db";
 import { createId } from "@paralleldrive/cuid2";
 import { sendWorkflowExecution } from "@/inngest/utils";
-import { recoverTypedDataAddress, type Address } from "viem";
-import { monadtestnet } from "@/lib/x402/monad-chain";
-import { executeUSDCTransfer } from "@/lib/x402/usdc-transfer";
+import {
+  verifyAndSettlePayment,
+  microSTXtoSTX,
+  STACKS_NETWORKS,
+  type PaymentPayloadV2,
+  type PaymentRequirementsV2,
+} from "@/lib/x402/stacks-payment";
 
 interface SendMessageParams {
   serviceWorkflowId: string;
@@ -18,7 +22,6 @@ interface SendMessageParams {
   sessionId?: string;
   createNewSession?: boolean;
   paymentSignature?: string;
-  escrowId?: string; // Escrow ID if using AgentStaking escrow
 }
 
 interface Message {
@@ -41,7 +44,6 @@ export async function sendMessageToServiceAgent(params: SendMessageParams) {
     sessionId: providedSessionId,
     createNewSession = false,
     paymentSignature,
-    escrowId,
   } = params;
 
   if (!message || !clientWorkflowId) {
@@ -104,7 +106,7 @@ export async function sendMessageToServiceAgent(params: SendMessageParams) {
     // Create new session
     sessionId = createId();
 
-    console.log("📝 Creating new session with payment config:", {
+    console.log("Creating new session with payment config:", {
       serviceWorkflowId,
       paymentRequired: serviceData.paymentRequired,
       paymentAmount: serviceData.paymentAmount,
@@ -162,205 +164,108 @@ export async function sendMessageToServiceAgent(params: SendMessageParams) {
   if (session.paymentRequired && session.paymentStatus === "pending") {
     // If no payment signature provided, return 402 Payment Required
     if (!paymentSignature) {
-      console.log("💳 Payment required - returning 402 response");
+      console.log("Payment required - returning 402 response");
+
+      // Convert payment amount to microSTX for the x402 V2 format
+      const amountMicroSTX = BigInt(Math.floor((session.paymentAmount || serviceData.paymentAmount || 0) * 1_000_000));
+
       return {
         success: false,
         error: "Payment Required",
         sessionId,
         paymentRequired: true,
-        // Standard x402 policy with config for custom fields
-        policy: {
-          price: `$${session.paymentAmount || serviceData.paymentAmount || 0}`, // ✅ x402 standard
-          payTo: serviceWorkflow.address || "0x0000000000000000000000000000000000000000", // ✅ x402 standard
-          network: "monad-testnet", // ✅ x402 standard
-          token: "USDC", // ✅ x402 standard (optional)
-          config: { // ✅ x402 standard for custom metadata
+        paymentRequirements: {
+          scheme: "exact",
+          network: STACKS_NETWORKS.TESTNET,
+          amount: amountMicroSTX.toString(),
+          asset: "STX",
+          payTo: serviceWorkflow.address || "",
+          maxTimeoutSeconds: 300,
+          extra: {
             description: serviceData.serviceDescription || "Service requires payment",
             serviceName: serviceData.serviceName || "Service",
             workflowId: serviceWorkflowId,
             sessionId,
           },
-        },
+        } satisfies PaymentRequirementsV2,
         status: 402,
       };
     }
 
-    console.log("✅ x402 Payment signature received - verifying...", {
+    console.log("x402 Payment signature received - verifying...", {
       sessionId,
       clientWorkflowId,
       amount: session.paymentAmount,
     });
 
-    // Get client workflow's wallet address (the expected signer/payer)
-    const clientWorkflow = await prisma.workflow.findUnique({
-      where: { id: clientWorkflowId },
-    });
-
-    if (!clientWorkflow?.address) {
-      console.error("❌ Client workflow has no wallet address:", { clientWorkflowId });
-      return {
-        success: false,
-        error: "Client workflow has no wallet configured",
-        status: 400,
-      };
-    }
-
-    const expectedSigner = clientWorkflow.address.toLowerCase() as Address;
-    console.log("💰 Expected payer:", expectedSigner);
-
-    // Parse payment signature JSON (contains signature, timestamp, nonce)
-    let signatureData: { signature: string; timestamp: string; nonce: string };
+    // Parse payment payload (base64-encoded PaymentPayloadV2)
+    let paymentPayload: PaymentPayloadV2;
     try {
-      signatureData = JSON.parse(paymentSignature);
+      paymentPayload = JSON.parse(
+        Buffer.from(paymentSignature, "base64").toString("utf-8")
+      );
     } catch (e) {
-      console.error("Invalid payment signature format - not JSON:", { paymentSignature });
-      return {
-        success: false,
-        error: "Invalid payment signature format",
-        status: 401,
-      };
-    }
-
-    // Verify signature using EIP-712
-    try {
-      // EIP-712 domain for x402 payments
-      const domain = {
-        name: "x402 Payment Protocol",
-        version: "1",
-        chainId: monadtestnet.id,
-        verifyingContract: "0x0000000000000000000000000000000000000402" as Address,
-      } as const;
-
-      // EIP-712 types
-      const types = {
-        Payment: [
-          { name: "serviceName", type: "string" },
-          { name: "serviceAddress", type: "address" },
-          { name: "amount", type: "uint256" },
-          { name: "currency", type: "string" },
-          { name: "sessionId", type: "string" },
-          { name: "workflowId", type: "string" },
-          { name: "timestamp", type: "uint256" },
-          { name: "nonce", type: "uint256" },
-        ],
-      } as const;
-
-      // Reconstruct the exact message that was signed
-      const amountInWei = BigInt(Math.floor((session.paymentAmount || 0) * 1_000_000));
-
-      const message = {
-        serviceName: serviceData.serviceName || "Service",
-        serviceAddress: (serviceWorkflow.address || "0x0000000000000000000000000000000000000000") as Address,
-        amount: amountInWei,
-        currency: "USDC",
-        sessionId,
-        workflowId: serviceWorkflowId,
-        timestamp: BigInt(signatureData.timestamp),
-        nonce: BigInt(signatureData.nonce),
-      };
-
-      // Recover signer address from signature
-      const recoveredSigner = await recoverTypedDataAddress({
-        domain,
-        types,
-        primaryType: "Payment",
-        message,
-        signature: signatureData.signature as `0x${string}`,
-      });
-
-      // Verify the signer matches the client workflow's wallet
-      if (recoveredSigner.toLowerCase() !== expectedSigner) {
-        console.error("Signature verification failed - wrong signer:", {
-          expected: expectedSigner,
-          recovered: recoveredSigner.toLowerCase(),
-        });
+      try {
+        paymentPayload = JSON.parse(paymentSignature);
+      } catch (e2) {
+        console.error("Invalid payment payload format:", { paymentSignature });
         return {
           success: false,
-          error: "Payment signature verification failed - invalid signer",
+          error: "Invalid payment payload format",
+          status: 401,
+        };
+      }
+    }
+
+    // Build payment requirements for verification
+    const amountMicroSTX = BigInt(Math.floor((session.paymentAmount || 0) * 1_000_000));
+    const paymentRequirements: PaymentRequirementsV2 = {
+      scheme: "exact",
+      network: STACKS_NETWORKS.TESTNET,
+      amount: amountMicroSTX.toString(),
+      asset: "STX",
+      payTo: serviceWorkflow.address || "",
+      maxTimeoutSeconds: 300,
+    };
+
+    try {
+      // Verify and settle via facilitator
+      const settlementResult = await verifyAndSettlePayment(
+        paymentPayload,
+        paymentRequirements
+      );
+
+      if (!settlementResult.success) {
+        console.error("Payment settlement failed:", settlementResult.errorReason);
+        return {
+          success: false,
+          error: `Payment settlement failed: ${settlementResult.errorReason}`,
           status: 401,
         };
       }
 
-      console.log("✅ Payment signature verified cryptographically:", {
-        signer: recoveredSigner,
-        client: clientWorkflowId,
-        service: serviceWorkflowId,
-        amount: session.paymentAmount,
-        sessionId,
+      console.log("Payment settled successfully:", {
+        txId: settlementResult.transaction,
+        payer: settlementResult.payer,
+        network: settlementResult.network,
       });
 
-      console.log("💰 Payment authorized by client wallet:", {
-        from: recoveredSigner,
-        to: serviceWorkflow.address,
-        amount: `${session.paymentAmount} USDC`,
-        network: "Monad Testnet (10143)",
-      });
-
-      // Choose payment method: Escrow (if escrowId provided) or Direct Transfer
-      let paymentTxHash: string | undefined;
-      let paymentExplorerUrl: string | undefined;
-
-      if (escrowId) {
-        // Escrow-based payment (AgentStaking contract)
-        console.log("🔐 Escrow-based payment detected:", { escrowId });
-
-        // Verify escrow exists and is active
-        // TODO: Add escrow verification via contract read
-
-        console.log("✅ Escrow verified. Payment secured in escrow.");
-        console.log("ℹ️  Payment will be released when arbiter calls completeEscrow()");
-
-        // Store escrow ID for reference
-        paymentTxHash = escrowId; // Use escrowId as reference
-        paymentExplorerUrl = undefined; // Escrow doesn't have explorer URL yet
-
-      } else {
-        // Direct USDC transfer (legacy/testing mode)
-        console.log("🔗 Executing direct on-chain USDC transfer...");
-        const transferResult = await executeUSDCTransfer({
-          fromWorkflowId: clientWorkflowId,
-          toAddress: serviceWorkflow.address as Address,
-          amount: session.paymentAmount,
-          sessionId,
-        });
-
-        if (!transferResult.success) {
-          console.error("❌ On-chain transfer failed:", transferResult.error);
-          return {
-            success: false,
-            error: `On-chain transfer failed: ${transferResult.error}`,
-            status: 500,
-          };
-        }
-
-        console.log("✅ Direct transfer successful!", {
-          txHash: transferResult.transactionHash,
-          blockNumber: transferResult.blockNumber,
-          explorerUrl: transferResult.explorerUrl,
-        });
-
-        paymentTxHash = transferResult.transactionHash;
-        paymentExplorerUrl = transferResult.explorerUrl;
-      }
-
-      // Mark as paid with transaction/escrow reference
+      // Mark as paid with transaction reference
       await prisma.sessionStore.update({
         where: { sessionId },
         data: {
           paymentStatus: "paid",
-          paymentSignature: signatureData.signature,
-          paymentTxHash: paymentTxHash,
-          paymentExplorerUrl: paymentExplorerUrl,
+          paymentSignature: paymentSignature,
+          paymentTxHash: settlementResult.transaction,
+          paymentExplorerUrl: `https://explorer.stacks.co/txid/${settlementResult.transaction}?chain=testnet`,
         },
       });
 
-      console.log("✅ Payment completed. Service executing...");
-
-      // Mark that payment was verified in this request
+      console.log("Payment completed. Service executing...");
       paymentWasVerified = true;
 
     } catch (error) {
-      console.error("Payment signature verification failed:", error);
+      console.error("Payment verification failed:", error);
       return {
         success: false,
         error: `Payment verification failed: ${error instanceof Error ? error.message : 'Unknown error'}`,
@@ -399,9 +304,6 @@ export async function sendMessageToServiceAgent(params: SendMessageParams) {
   });
 
   // Trigger service agent workflow execution
-  // Payment is verified if:
-  // 1. It was verified in this request (paymentWasVerified = true)
-  // 2. OR session already has paid/settled status from a previous request
   const isPaymentVerified = paymentWasVerified || session.paymentStatus === "paid" || session.paymentStatus === "settled";
 
   const executionResult = await sendWorkflowExecution({
@@ -447,12 +349,10 @@ export async function sendMessageToServiceAgent(params: SendMessageParams) {
 
   // If payment was just verified in this request, include payment response
   if (paymentWasVerified) {
-    // Get client workflow for payment response
     const clientWorkflow = await prisma.workflow.findUnique({
       where: { id: clientWorkflowId },
     });
 
-    // Get updated session with transaction hash
     const updatedSession = await prisma.sessionStore.findUnique({
       where: { sessionId },
     });
@@ -462,14 +362,14 @@ export async function sendMessageToServiceAgent(params: SendMessageParams) {
       payer: clientWorkflow?.address || "unknown",
       recipient: serviceWorkflow.address,
       amount: session.paymentAmount,
-      currency: "USDC",
-      network: "monad-testnet",
+      currency: "STX",
+      network: "stacks-testnet",
       transactionHash: updatedSession?.paymentTxHash || undefined,
       explorerUrl: updatedSession?.paymentExplorerUrl || undefined,
       timestamp: new Date().toISOString(),
       sessionId,
     };
-    console.log("✅ Payment response included in service response");
+    console.log("Payment response included in service response");
   }
 
   return response;
